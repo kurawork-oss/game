@@ -4,3 +4,4 @@ media/*
 !media/README.md
 .DS_Store
 *.log
+bin/
