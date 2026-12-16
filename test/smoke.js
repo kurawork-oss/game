@@ -270,6 +270,107 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(unauth.status, 401);
   console.log('✓ QR・CSV・認証');
 
+  // ---------- 時間管理（予定・押し／巻き・終了見込み） ----------
+  const sched = require('../public/js/schedule');
+  const meta = { startTime: '18:00', eventDate: '2026-12-22' };
+  const scenesT = [
+    { id: 'a', duration: 300 }, { id: 'b', duration: 600 }, { id: 'c', duration: 600, fixedStart: '18:30' }, { id: 'd', duration: 120 },
+  ];
+  const pl = sched.plan(meta, scenesT);
+  assert.deepStrictEqual(pl.rows.map((r) => r.start), [0, 300, 1800, 2400]);
+  assert.strictEqual(pl.rows[2].gap, 900, '固定開始の前に15分空き');
+  assert.strictEqual(pl.end, 2520);
+  const base = Date.UTC(2026, 11, 22, 9, 0, 0); // 任意の基準
+  const at = (sec) => base + sec * 1000;
+  // b が予定より2分遅れて始まり、今は開始から11分（予定10分を1分超過）
+  const st1 = sched.status({ meta, scenes: scenesT, live: { sceneIndex: 1, sceneStartedAt: at(420), sceneLog: { a: { startedAt: at(0), endedAt: at(420) } } }, now: at(420 + 660), base });
+  assert.strictEqual(Math.round(st1.delay / 1000), 180, '3分押し');
+  assert.ok(st1.cur.over);
+  assert.strictEqual(st1.rows[2].projectedAt, at(1800), '固定開始のシーンは予定どおり（空きで吸収）');
+  assert.strictEqual(Math.round(st1.endDelay / 1000), 0, '終了は定刻');
+  // 開演前
+  const st0 = sched.status({ meta, scenes: scenesT, live: { sceneIndex: 0, sceneStartedAt: at(-3600), sceneLog: {} }, now: at(-600), base });
+  assert.ok(st0.preShow && Math.round(st0.untilStart / 1000) === 600);
+  // リハーサル基準（scheduleBase）が優先される
+  const st2 = sched.status({ meta, scenes: scenesT, live: { sceneIndex: 1, sceneStartedAt: at(5000), sceneLog: {}, scheduleBase: at(5000 - 300) }, now: at(5000 + 60), base });
+  assert.ok(Math.abs(st2.delay) < 1000);
+  assert.deepStrictEqual(sched.delayLabel(200000), { text: '3:20 押し', cls: 'late' });
+  console.log('✓ 時間管理の計算（固定開始・押し／巻き・終了見込み・開演前・リハーサル基準）');
+
+  // ---------- 進行タイマー（スタッフ用パスワード）・カンペ ----------
+  const secret = JSON.parse(fs.readFileSync(path.join(TMP, 'secret.json'), 'utf8'));
+  assert.ok(secret.staffPassword && secret.staffPassword !== PW);
+  const admin3 = client({ role: 'admin', password: PW });
+  await waitFor(() => admin3.state.admin && admin3.state.content, 'admin3');
+  const staff = client({ role: 'staff', password: secret.staffPassword });
+  staff.on('staff', (v) => { staff.state.staff = v; });
+  await waitFor(() => staff.state.staff, 'staff view');
+  assert.ok(staff.state.staff.scenes.length === C.scenes.length && staff.state.staff.meta.startTime);
+  const kidsByStaff = client({ role: 'kids', password: secret.staffPassword });
+  kidsByStaff.on('kids', (k) => { kidsByStaff.state.kids = k; });
+  await waitFor(() => kidsByStaff.state.kids, 'kids by staff password');
+  const adminByStaff = client({ role: 'admin', password: secret.staffPassword });
+  await waitFor(() => adminByStaff.disconnected, 'staff password cannot open admin');
+  const badStaff = client({ role: 'staff', password: 'nope' });
+  await waitFor(() => badStaff.disconnected, 'bad staff rejected');
+  let r3 = await admin3.call('admin:action', { type: 'cue', text: 'あと1分' });
+  assert.ok(r3.ok);
+  await waitFor(() => staff.state.staff.cue && staff.state.staff.cue.text === 'あと1分', 'cue arrives');
+  await admin3.call('admin:action', { type: 'cue', text: '' });
+  await waitFor(() => staff.state.staff.cue === null, 'cue cleared');
+  r3 = await admin3.call('admin:action', { type: 'scheduleBase', mode: 'now' });
+  assert.ok(r3.ok);
+  await waitFor(() => staff.state.staff.live.scheduleBase, 'schedule base set');
+  await admin3.call('admin:action', { type: 'scheduleBase', mode: 'clear' });
+  await waitFor(() => staff.state.staff.live.scheduleBase === null, 'schedule base cleared');
+  staff.close(); kidsByStaff.close();
+  console.log('✓ 進行タイマー（スタッフ用パスワード・カンペ・リハーサル基準）');
+
+  // ---------- メディア保管（分割アップロード・再開・名前変更・削除） ----------
+  const H = { 'x-admin-password': PW };
+  const blob = Buffer.alloc(300 * 1024);
+  for (let i = 0; i < blob.length; i++) blob[i] = i % 251;
+  const id = 'testupload01';
+  const put = (off, buf, name = 'V01.mp4') => fetch(`${URL}/api/upload/chunk?id=${id}&name=${encodeURIComponent(name)}&offset=${off}&total=${blob.length}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/octet-stream' }, body: buf });
+  let res = await put(0, blob.subarray(0, 100 * 1024));
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { done: false, size: 100 * 1024 });
+  res = await put(0, blob.subarray(0, 100 * 1024)); // ずれた位置 → 409 と現在サイズ
+  assert.strictEqual(res.status, 409);
+  assert.strictEqual((await res.json()).size, 100 * 1024);
+  const stj = await fetch(`${URL}/api/upload/status?id=${id}`, { headers: H }).then((x) => x.json());
+  assert.strictEqual(stj.size, 100 * 1024, '続きから再開できる');
+  res = await put(100 * 1024, blob.subarray(100 * 1024, 200 * 1024));
+  assert.strictEqual((await res.json()).size, 200 * 1024);
+  res = await put(200 * 1024, blob.subarray(200 * 1024));
+  const fin = await res.json();
+  assert.ok(fin.done && fin.file === 'V01.mp4');
+  const served = Buffer.from(await fetch(`${URL}/media/V01.mp4`).then((x) => x.arrayBuffer()));
+  assert.ok(served.equals(blob), 'アップロードした内容と一致');
+  const ranged = await fetch(`${URL}/media/V01.mp4`, { headers: { Range: 'bytes=0-99' } });
+  assert.strictEqual(ranged.status, 206, '動画の途中再生（Range）に対応');
+  await waitFor(() => admin3.state.admin && admin3.state.admin.sceneMedia.some((m) => m.video === true), 'scene video now exists');
+  // 拡張子が対応外・認証なしは拒否
+  assert.strictEqual((await fetch(`${URL}/api/upload/chunk?id=${id}x&name=a.exe&offset=0&total=3`, { method: 'PUT', headers: H, body: 'abc' })).status, 400);
+  assert.strictEqual((await fetch(`${URL}/api/upload/chunk?id=${id}y&name=a.mp4&offset=0&total=3`, { method: 'PUT', body: 'abc' })).status, 401);
+  assert.strictEqual((await fetch(`${URL}/media/.uploads/x.part`)).status >= 400, true);
+  const storage = await fetch(`${URL}/api/storage`, { headers: H }).then((x) => x.json());
+  assert.ok(storage.count >= 1 && storage.used >= blob.length);
+  // 名前変更で使用箇所（タイムラインの動画指定）も更新される
+  const refsBefore = admin3.state.content.scenes.filter((s) => s.video === 'V01.mp4').length;
+  assert.ok(refsBefore >= 1);
+  const rn = await fetch(`${URL}/api/media/rename`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'V01.mp4', to: '緊急招集.mp4' }) }).then((x) => x.json());
+  assert.ok(rn.ok && rn.refs === refsBefore);
+  await waitFor(() => admin3.state.content.scenes.some((s) => s.video === '緊急招集.mp4'), 'refs renamed');
+  assert.strictEqual((await fetch(`${URL}/media/${encodeURIComponent('緊急招集.mp4')}`)).status, 200);
+  const rnBad = await fetch(`${URL}/api/media/rename`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: '緊急招集.mp4', to: 'x.png' }) });
+  assert.strictEqual(rnBad.status, 400, '種類の変更は不可');
+  await fetch(`${URL}/api/media?name=${encodeURIComponent('緊急招集.mp4')}`, { method: 'DELETE', headers: H });
+  assert.strictEqual((await fetch(`${URL}/media/${encodeURIComponent('緊急招集.mp4')}`)).status, 404);
+  assert.strictEqual((await fetch(`${URL}/healthz`)).status, 200);
+  admin3.close();
+  console.log('✓ メディア保管（分割アップロード・続きから再開・Range再生・名前変更で参照更新・削除）');
+
   await stopServer();
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log('\nALL TESTS PASSED');

@@ -328,3 +328,11 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .entry-mini { display: flex; align-items: center; gap: 12px; padding: 10px 22px 10px 12px; border-radius: 999px; background: rgba(10,19,34,.92); border: 2px solid var(--team); font-size: 24px; box-shadow: 0 8px 24px rgba(0,0,0,.5); animation: slideIn .4s both; transition: opacity .5s; }
 .entry-mini .avatar { font-size: 22px; }
 .entry-mini.out { opacity: 0; }
+
+/* 休憩・幕間 */
+.break-scene { gap: 10px; }
+.break-scene .char-face { width: 150px; height: 150px; font-size: 80px; }
+.break-clock { margin-top: 40px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.break-clock small { font-family: var(--mono); letter-spacing: .4em; color: var(--accent); font-size: 26px; }
+.break-clock b { font-family: var(--mono); font-size: 180px; line-height: 1; font-weight: 900; text-shadow: 0 8px 50px rgba(0,0,0,.6); }
+.break-next { margin-top: 40px; font-family: var(--mono); font-size: 30px; letter-spacing: .2em; color: var(--muted); }

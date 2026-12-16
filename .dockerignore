@@ -1,0 +1,7 @@
+.git
+node_modules
+data
+media/*
+!media/README.md
+*.log
+.DS_Store

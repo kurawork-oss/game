@@ -136,6 +136,11 @@
       }
       case 'awards': return `<div class="card center"><div class="code">AWARD</div><div class="wait-anim">🏆</div><div class="big">表彰式</div>
         <p>あなたの結果：<b class="gold">${ME.rank ? ME.rank + '位' : '-'}</b> ／ ${Z.fmtNum(ME.coins)} COIN</p></div>`;
+      case 'break': {
+        const back = Number(s.duration) > 0 ? Z.clock(V.sceneStartedAt + Number(s.duration) * 1000) : '';
+        return `<div class="card center"><div class="code">${esc(s.code || 'BREAK')}</div><div class="wait-anim">☕</div><div class="big">${esc(s.title)}</div>
+          <p class="muted">${esc(s.message || '')}</p>${back && s.showClock !== false ? `<p>再開予定 <b class="gold">${back}</b> ごろ</p>` : ''}</div>`;
+      }
       case 'ending': return `<div class="card center"><div class="code">MISSION COMPLETE</div><div class="wait-anim">🎉</div><div class="big">任務完了！<br>おつかれさまでした</div>
         <p class="muted">${esc(s.message || '')}</p></div>`;
       default: return waitCard(s.title, '');

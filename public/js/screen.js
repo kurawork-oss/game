@@ -108,6 +108,7 @@
       case 'evidence': return renderEvidence(s);
       case 'ranking': return renderRanking(s);
       case 'awards': return renderAwards(s);
+      case 'break': return renderBreak(s);
       case 'ending': return renderEnding(s);
       default: return `<div class="center-col"><div class="big-title">${esc(s.title)}</div></div>`;
     }
@@ -490,6 +491,21 @@
   }
 
   // ---------------------------------------------------------
+  // 休憩・幕間（再開までのカウントダウン）
+  // ---------------------------------------------------------
+  function renderBreak(s) {
+    const ch = C(s.characterId);
+    return `<div class="center-col break-scene anim-up">
+      ${ch ? `<div>${Z.character(ch)}</div>` : ''}
+      <div class="code-label">${esc(s.code || 'BREAK')}</div>
+      <div class="big-title">${esc(s.title)}</div>
+      ${s.message ? `<div class="sub-title">${esc(s.message)}</div>` : ''}
+      ${s.showClock !== false && Number(s.duration) > 0 ? '<div class="break-clock"><small>再開まで</small><b data-breakclock>--:--</b></div>' : ''}
+      ${V.nextScene ? `<div class="break-next">NEXT ▶ ${esc(V.nextScene.title)}</div>` : ''}
+    </div>`;
+  }
+
+  // ---------------------------------------------------------
   // エンディング
   // ---------------------------------------------------------
   function renderEnding(s) {
@@ -684,6 +700,12 @@
   function tick() {
     requestAnimationFrame(tick);
     if (!V) return;
+    const bc = document.querySelector('[data-breakclock]');
+    if (bc && V.scene) {
+      const left = (V.sceneStartedAt + (Number(V.scene.duration) || 0) * 1000 - Z.now()) / 1000;
+      const txt = left > 0 ? Z.fmtTime(left) : 'まもなく';
+      if (bc.textContent !== txt) bc.textContent = txt;
+    }
     const ts = Z.timerState(V.timer);
     const timer = $('#timer');
     const cd = $('#countdown');

@@ -3,8 +3,9 @@
 // ZERO SYSTEM サーバー
 //   会場画面   /screen   （メインスクリーン：映像・BGM・ゲーム・参戦演出）
 //   個人端末   /play     （参加者スマホ：ログイン・回答・パスポート）
-//   運営画面   /admin    （進行・制作・設定）
+//   運営画面   /admin    （進行・制作・設定・時間管理・メディア保管）
 //   子供カード /kids     （黒子が子供にだけ見せる秘密兵器カード）
+//   進行タイマー /cue    （司会・スタッフ用：残り時間・押し／巻き・カンペ）
 // =============================================================
 const path = require('path');
 const fs = require('fs');
@@ -15,9 +16,11 @@ const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const { Store, MEDIA_DIR, newId, newToken } = require('./lib/store');
 const { Engine } = require('./lib/engine');
+const schedule = require('./public/js/schedule');
 
 const PORT = Number(process.env.PORT) || 3000;
 const store = new Store();
+const isStaffPw = (pw) => !!pw && (pw === store.secret.adminPassword || pw === store.secret.staffPassword);
 
 // ---------------------------------------------------------------
 // メディア（動画・BGM・画像）
@@ -53,13 +56,58 @@ function listMedia() {
       .filter((f) => !f.startsWith('.') && f !== 'README.md')
       .map((f) => {
         const st = fs.statSync(path.join(MEDIA_DIR, f));
-        return { file: f, kind: kindOf(f), size: st.size, mtime: st.mtimeMs };
+        return st.isFile() ? { file: f, kind: kindOf(f), size: st.size, mtime: st.mtimeMs } : null;
       })
-      .filter((x) => x.kind !== 'other')
+      .filter((x) => x && x.kind !== 'other')
       .sort((a, b) => a.file.localeCompare(b.file));
   } catch (e) {
     return [];
   }
+}
+
+// 保存先の使用量・空き容量（運営画面に表示）
+const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 10240) * 1024 * 1024;
+function storageInfo(list = listMedia()) {
+  const used = list.reduce((s, m) => s + m.size, 0);
+  let free = null;
+  let total = null;
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(MEDIA_DIR);
+      free = st.bavail * st.bsize;
+      total = st.blocks * st.bsize;
+    }
+  } catch (e) { /* 取得できない環境では表示しない */ }
+  return { dir: MEDIA_DIR, used, count: list.length, free, total, maxUpload: MAX_UPLOAD };
+}
+
+// 分割アップロード（大きな動画でも途中で切れたら続きから再開できる）
+const UPLOAD_DIR = path.join(MEDIA_DIR, '.uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const CHUNK_MAX = 64 * 1024 * 1024;
+const uploadLocks = new Set();
+const uploadId = (s) => (/^[A-Za-z0-9_-]{6,80}$/.test(String(s || '')) ? String(s) : null);
+const partPath = (id) => path.join(UPLOAD_DIR, id + '.part');
+const fileSize = (p) => { try { return fs.statSync(p).size; } catch (e) { return 0; } };
+// 2日以上放置された途中ファイルを掃除
+try {
+  for (const f of fs.readdirSync(UPLOAD_DIR)) {
+    const p = path.join(UPLOAD_DIR, f);
+    if (Date.now() - fs.statSync(p).mtimeMs > 2 * 86400e3) fs.rmSync(p, { force: true });
+  }
+} catch (e) { /* noop */ }
+
+// 企画データ内のファイル名参照を置き換える（ファイル名変更時に使用箇所も更新）
+function replaceRefs(obj, from, to) {
+  let n = 0;
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    for (const k of Object.keys(o)) {
+      if (typeof o[k] === 'string') { if (o[k] === from) { o[k] = to; n += 1; } } else walk(o[k]);
+    }
+  };
+  walk(obj);
+  return n;
 }
 
 const engine = new Engine(store, {
@@ -77,8 +125,16 @@ function lanAddresses() {
   }
   return out;
 }
+// クラウドで動かしている場合は公開URLを自動で使う（運営画面の「参加用URL」が優先）
+function envPublicUrl() {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL;
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) return 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN;
+  if (process.env.RENDER_EXTERNAL_URL) return process.env.RENDER_EXTERNAL_URL;
+  if (process.env.FLY_APP_NAME) return `https://${process.env.FLY_APP_NAME}.fly.dev`;
+  return '';
+}
 function baseUrl() {
-  const pub = (store.content.meta.publicUrl || '').trim().replace(/\/+$/, '');
+  const pub = (store.content.meta.publicUrl || envPublicUrl() || '').trim().replace(/\/+$/, '');
   if (pub) return pub;
   const ip = lanAddresses()[0] || 'localhost';
   return `http://${ip}:${PORT}`;
@@ -96,11 +152,14 @@ const isAdminReq = (req) => (req.get('x-admin-password') || req.query.key || '')
 const requireAdmin = (req, res, next) => (isAdminReq(req) ? next() : res.status(401).json({ error: 'unauthorized' }));
 
 const PUBLIC = path.join(__dirname, 'public');
-for (const page of ['screen', 'play', 'admin', 'kids']) {
+for (const page of ['screen', 'play', 'admin', 'kids', 'cue']) {
   app.get('/' + page, (req, res) => res.sendFile(path.join(PUBLIC, page + '.html')));
 }
+app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.use(express.static(PUBLIC, { extensions: ['html'] }));
-app.use('/media', express.static(MEDIA_DIR, { fallthrough: false }));
+app.use('/media', express.static(MEDIA_DIR, { fallthrough: false, dotfiles: 'deny' }));
+// 未配置のメディアは 404 を返すだけ（ログにスタックトレースを出さない）
+app.use('/media', (err, req, res, next) => (res.headersSent ? next(err) : res.status(err.status || 404).end()));
 
 app.get('/api/info', (req, res) => {
   res.json({ base: baseUrl(), joinUrl: baseUrl() + '/play', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`), port: PORT });
@@ -117,7 +176,79 @@ app.get('/api/qr.svg', async (req, res) => {
 });
 
 app.get('/api/media', requireAdmin, (req, res) => res.json(listMedia()));
+app.get('/api/storage', requireAdmin, (req, res) => res.json(storageInfo()));
 
+// 分割アップロード：途中までのサイズを返す（続きから送るため）
+app.get('/api/upload/status', requireAdmin, (req, res) => {
+  const id = uploadId(req.query.id);
+  if (!id) return res.status(400).json({ error: 'bad id' });
+  res.json({ size: fileSize(partPath(id)) });
+});
+
+// 分割アップロード：offset の位置から1チャンクを追記。最後のチャンクで media に移動する
+app.put('/api/upload/chunk', requireAdmin, (req, res) => {
+  const id = uploadId(req.query.id);
+  const final = mediaPath(req.query.name);
+  const offset = Number(req.query.offset);
+  const total = Number(req.query.total);
+  const len = Number(req.get('content-length'));
+  const bad = (code, error, extra = {}) => { req.resume(); res.status(code).json({ error, ...extra }); };
+  if (!id || !final || kindOf(final) === 'other') return bad(400, '対応していないファイル形式です（動画：mp4/webm/mov、音声：mp3/wav/m4a、画像：png/jpg/gif/webp/svg）');
+  if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(total) || total <= 0) return bad(400, 'パラメータが正しくありません');
+  if (total > MAX_UPLOAD) return bad(413, `ファイルが大きすぎます（上限 ${Math.round(MAX_UPLOAD / 1024 / 1024)}MB）`);
+  if (!Number.isFinite(len) || len <= 0 || len > CHUNK_MAX || offset + len > total) return bad(400, 'チャンクのサイズが正しくありません');
+  const part = partPath(id);
+  const size = fileSize(part);
+  if (offset !== size) return bad(409, 'offset mismatch', { size });
+  if (uploadLocks.has(id)) return bad(409, 'busy', { size });
+  if (offset === 0) {
+    const st = storageInfo([]);
+    if (st.free != null && st.free < total + 50 * 1024 * 1024) return bad(507, '保存先の空き容量が足りません');
+  }
+  uploadLocks.add(id);
+  const out = fs.createWriteStream(part, { flags: 'a' });
+  let released = false;
+  const release = () => { if (!released) { released = true; uploadLocks.delete(id); } };
+  req.pipe(out);
+  req.on('close', () => { if (!req.complete) out.end(); });
+  out.on('error', (e) => { release(); if (!res.headersSent) res.status(500).json({ error: e.message }); });
+  out.on('close', () => {
+    release();
+    if (res.headersSent) return;
+    const now = fileSize(part);
+    if (now > total) { fs.rmSync(part, { force: true }); return res.status(400).json({ error: 'サイズが一致しません。もう一度アップロードしてください', size: 0 }); }
+    if (now < total) return res.json({ done: false, size: now });
+    try {
+      fs.renameSync(part, final);
+    } catch (e) {
+      return res.status(500).json({ error: e.message });
+    }
+    existsCache.clear();
+    engine.contentChanged();
+    res.json({ done: true, size: now, file: path.basename(final) });
+  });
+});
+
+// ファイル名の変更（タイムライン・ゲームなどの使用箇所も新しい名前に置き換える）
+app.post('/api/media/rename', requireAdmin, express.json(), (req, res) => {
+  const { from: a, to: b } = req.body || {};
+  const from = mediaPath(a);
+  const to = mediaPath(b);
+  if (!from || !to) return res.status(400).json({ error: 'ファイル名が正しくありません' });
+  if (!fs.existsSync(from)) return res.status(404).json({ error: 'ファイルが見つかりません' });
+  if (kindOf(from) !== kindOf(to)) return res.status(400).json({ error: '拡張子（種類）は変更できません' });
+  if (from !== to && fs.existsSync(to)) return res.status(409).json({ error: '同じ名前のファイルが既にあります' });
+  fs.renameSync(from, to);
+  const oldName = path.basename(from);
+  const newName = path.basename(to);
+  const refs = replaceRefs(store.content, oldName, newName);
+  if (store.live.bgm && store.live.bgm.file === oldName) store.live.bgm.file = newName;
+  existsCache.clear();
+  engine.contentChanged();
+  res.json({ ok: true, file: newName, refs });
+});
+
+// 1回で送るアップロード（旧方式・互換用）
 app.post('/api/upload', requireAdmin, (req, res) => {
   const p = mediaPath(req.query.name);
   if (!p || kindOf(p) === 'other') return res.status(400).json({ error: '対応していないファイル形式です' });
@@ -261,7 +392,13 @@ engine.onContentChange = () => { contentDirty = true; };
 
 function adminContent() {
   const c = store.content;
-  return { content: c, media: listMedia(), info: { base: baseUrl(), joinUrl: baseUrl() + '/play', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`) } };
+  const media = listMedia();
+  return {
+    content: c,
+    media,
+    storage: storageInfo(media),
+    info: { base: baseUrl(), joinUrl: baseUrl() + '/play', cueUrl: baseUrl() + '/cue', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`), staffPassword: store.secret.staffPassword },
+  };
 }
 
 function flush() {
@@ -272,6 +409,7 @@ function flush() {
   let kids = null;
   let admin = null;
   let content = null;
+  let staff = null;
   for (const socket of io.sockets.sockets.values()) {
     const { role, pid } = socket.data;
     if (role === 'admin') {
@@ -282,6 +420,9 @@ function flush() {
     } else if (role === 'kids') {
       kids = kids || engine.kidsView();
       socket.emit('kids', kids);
+    } else if (role === 'staff') {
+      staff = staff || engine.staffView();
+      socket.emit('staff', staff);
     } else if (role === 'player') {
       socket.emit('view', pub);
       if (pid) socket.emit('me', engine.playerView(pid, scores));
@@ -318,10 +459,12 @@ const reply = (cb, r) => (r && r.error ? fail(cb, r.error) : ok(cb, r || {}));
 
 io.on('connection', (socket) => {
   const auth = socket.handshake.auth || {};
-  const role = ['admin', 'player', 'kids', 'screen'].includes(auth.role) ? auth.role : 'screen';
+  const role = ['admin', 'player', 'kids', 'staff', 'screen'].includes(auth.role) ? auth.role : 'screen';
   socket.data.role = role;
 
-  if ((role === 'admin' || role === 'kids') && auth.password !== store.secret.adminPassword) {
+  // 運営画面は運営パスワードのみ。子供カード・進行タイマーはスタッフ用パスワードでも可
+  const authed = role === 'admin' ? auth.password === store.secret.adminPassword : isStaffPw(auth.password);
+  if (['admin', 'kids', 'staff'].includes(role) && !authed) {
     socket.emit('auth_error', 'パスワードが違います');
     socket.disconnect(true);
     return;
@@ -459,6 +602,22 @@ function adminAction(a) {
     case 'mission': return engine.setMission(a.missionId, a.pid, !!a.done) ? {} : { error: 'ミッションが見つかりません' };
     case 'answer': return engine.adminAnswer(a);
     case 'lineSet': L.lineIndex = Math.max(0, Number(a.index) || 0); engine.changed(); return {};
+    case 'cue': {
+      // 進行タイマー画面（司会・スタッフ）へのカンペ。空文字で消去
+      const text = String(a.text || '').trim().slice(0, 200);
+      L.cue = text ? { id: ((L.cue && L.cue.id) || 0) + 1, text, at: Date.now() } : null;
+      engine.changed();
+      return {};
+    }
+    case 'scheduleBase':
+      // リハーサル用：今のシーンを「定刻」とみなして予定時刻をずらす。clear で時刻表どおりに戻す
+      if (a.mode === 'clear') L.scheduleBase = null;
+      else {
+        const row = schedule.plan(c.meta, c.scenes).rows[L.sceneIndex];
+        L.scheduleBase = row ? L.sceneStartedAt - row.start * 1000 : null;
+      }
+      engine.changed();
+      return {};
     case 'rankSet': L.rankReveal = Math.max(0, Number(a.n) || 0); engine.changed(); return {};
     case 'saveContent': {
       const allowed = ['meta', 'design', 'teams', 'participants', 'characters', 'monsters', 'evidence', 'missions', 'games', 'scenes', 'sfx'];
@@ -498,10 +657,12 @@ server.listen(PORT, () => {
   console.log(`  会場画面   http://localhost:${PORT}/screen`);
   console.log(`  運営画面   http://localhost:${PORT}/admin`);
   console.log(`  子供カード http://localhost:${PORT}/kids`);
+  console.log(`  進行タイマー http://localhost:${PORT}/cue`);
   console.log(`  参加者     ${baseUrl()}/play`);
   if (lan.length) console.log(`  LAN        ${lan.join('  ')}`);
   console.log('');
   console.log(`  運営パスワード: ${store.secret.adminPassword}${process.env.ADMIN_PASSWORD ? '（環境変数）' : '（data/secret.json）'}`);
+  console.log(`  スタッフ用パスワード（進行タイマー・子供カード）: ${store.secret.staffPassword}`);
   console.log('');
 });
 
