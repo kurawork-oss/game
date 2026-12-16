@@ -1,0 +1,574 @@
+/* 個人端末（参加者スマホ） */
+(function () {
+  'use strict';
+  const { esc, $ } = Z;
+  const LS_KEY = 'livant_token';
+  const LS_AV = 'livant_avatar_done';
+  const urlToken = new URLSearchParams(location.search).get('t');
+  if (urlToken) {
+    localStorage.setItem(LS_KEY, urlToken);
+    history.replaceState(null, '', location.pathname);
+  }
+  let token = localStorage.getItem(LS_KEY) || '';
+  const socket = Z.connect({ role: 'player', token });
+
+  let V = null;
+  let ME = null;
+  let tab = 'play';
+  let lastKey = '';
+  let tokenInvalid = false;
+  let busy = false;
+  const local = { sel: {}, text: {} };
+  const seenNotes = new Set();
+  let notesInit = false;
+  let unread = 0;
+  let lastResultKey = null;
+  let lastStage = null;
+  let lastPhaseKey = '';
+
+  const AVATARS = ['🦁', '🐺', '🦅', '🐯', '🐻', '🐼', '🦊', '🐨', '🐸', '🐵', '🐧', '🦉', '🐙', '🦈', '🐲', '🦄', '🐱', '🐶', '🐰', '🦖', '🤖', '👽', '🥷', '🕵️', '🦸', '🧙', '👑', '🌟', '🔥', '⚡'];
+
+  socket.on('token_invalid', () => {
+    localStorage.removeItem(LS_KEY);
+    token = '';
+    tokenInvalid = true;
+    ME = null;
+    renderAll();
+  });
+  socket.on('view', (v) => {
+    V = v;
+    Z.applyDesign(v.design);
+    autoTab();
+    renderAll();
+  });
+  socket.on('me', (m) => {
+    const prev = ME;
+    ME = m;
+    onMe(prev, m);
+    renderAll();
+  });
+
+  const P = (id) => (V ? V.participants.find((p) => p.id === id) : null);
+  const T = (id) => (V ? V.teams.find((t) => t.id === id) : null);
+  const C = (id) => (V ? V.characters.find((c) => c.id === id) : null);
+  const M = (id) => (V ? V.monsters.find((m) => m.id === id) : null);
+  const G = (id) => (V ? V.gamesSummary.find((g) => g.id === id) : null);
+  const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { /* noop */ } };
+
+  // ---------------------------------------------------------
+  // 全体描画
+  // ---------------------------------------------------------
+  function renderAll() {
+    if (!V) return;
+    if (!ME) {
+      $('#app').classList.add('hidden');
+      $('#login').classList.remove('hidden');
+      if (token && !tokenInvalid) $('#login').innerHTML = '<div class="login-logo">LIVANT</div><div class="login-sub">接続中…</div>';
+      else renderLogin();
+      return;
+    }
+    $('#login').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    renderTop();
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    const html = tab === 'play' ? playView() : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView();
+    if (html !== lastKey) {
+      const ae = document.activeElement;
+      const focusId = ae && ae.dataset && ae.dataset.q && ae.tagName === 'INPUT' ? ae.dataset.q : null;
+      lastKey = html;
+      $('#view').innerHTML = html;
+      if (focusId) {
+        const el = document.querySelector(`input[data-q="${CSS.escape(focusId)}"]`);
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      }
+    }
+    // ゲーム中はアバター選択を出さない（出ていたら閉じて問題を見せる）
+    const busy = V.game && ['memory', 'question', 'play'].includes(V.phase);
+    const ov = $('#overlay');
+    if (busy && ov.dataset.kind === 'avatar' && !ov.classList.contains('hidden')) closeOverlay();
+    else if (!busy && !localStorage.getItem(LS_AV) && !ME.me.avatar && ov.classList.contains('hidden')) openAvatar();
+  }
+
+  function renderTop() {
+    const m = ME.me;
+    const t = ME.team;
+    $('#top').innerHTML = `${Z.avatar({ ...m })}<div class="who"><b>${esc(m.name)}</b><small>${t ? `<span class="team-dot" style="background:${esc(t.color)}"></span>${esc(t.name)} ・ ` : ''}${esc(m.agentId || '')}</small></div>
+      <div class="coin">${Z.fmtNum(ME.coins)}<small> COIN</small></div>
+      <button class="bell" data-act="notes">🔔${unread ? `<i>${unread}</i>` : ''}</button>`;
+  }
+
+  // ---------------------------------------------------------
+  // ログイン
+  // ---------------------------------------------------------
+  function renderLogin() {
+    const html = `<div class="login-logo">${esc(V.design.logoText || 'LIVANT')}</div>
+      <div class="login-sub">エージェント登録 ― 自分の名前をタップ</div>
+      ${tokenInvalid ? '<div class="card center" style="border-color:var(--danger)">QRコードが無効です。名前を選んでログインしてください。</div>' : ''}
+      ${V.teams.map((t) => `<div class="card"><h3 style="color:${esc(t.color)}">${esc(t.name)} <small class="muted">${esc(t.unit || '')}</small></h3>
+        ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
+      </div>`).join('')}`;
+    if ($('#login')._h !== html) { $('#login').innerHTML = html; $('#login')._h = html; }
+  }
+
+  // ---------------------------------------------------------
+  // 任務タブ
+  // ---------------------------------------------------------
+  function playView() {
+    const s = V.scene;
+    if (!s) return waitCard('待機中', '');
+    const g = V.game;
+    if (s.type === 'game' && g) return gameView(g);
+    switch (s.type) {
+      case 'lobby':
+        return `<div class="card center"><div class="code">REGISTRATION COMPLETE</div><div class="wait-anim">🛰️</div>
+          <div class="big">エージェント登録完了！</div><p class="muted">スクリーンを見て待機してください。<br>パスポートタブでアバターを変更できます。</p></div>${navigatorCard(C(s.characterId), s.navigator)}`;
+      case 'story': {
+        const lines = s.lines || [];
+        return `<div class="card center"><div class="code">${esc(s.code || 'STORY')}</div><div class="wait-anim">📺</div><div class="big">スクリーンに注目！</div><p class="muted">${esc(s.title)}</p></div>
+          ${!s.videoUrl && lines.length && s.effect !== 'boot' ? navigatorCard(C(s.characterId), lines[Math.min(V.lineIndex, lines.length - 1)]) : ''}`;
+      }
+      case 'vs': return `<div class="card center"><div class="code">UNITS</div><div class="big" style="margin:10px 0">${V.teams.map((t) => `<span style="color:${esc(t.color)}">${esc(t.name)}</span>`).join(' <span class="muted">VS</span> ')}</div>
+        ${ME.team ? `<p>あなたは <b style="color:${esc(ME.team.color)}">${esc(ME.team.name)}</b> の一員です</p>` : ''}</div>`;
+      case 'evidence': return evidenceCard(true);
+      case 'ranking': {
+        const isTeam = s.rankingType === 'team';
+        return `<div class="card center"><div class="code">${isTeam ? 'UNIT RANKING' : 'WANTED'}</div><div class="wait-anim">📜</div><div class="big">ランキング発表中</div><p class="muted">スクリーンに注目！</p></div>`;
+      }
+      case 'awards': return `<div class="card center"><div class="code">AWARD</div><div class="wait-anim">🏆</div><div class="big">表彰式</div>
+        <p>あなたの結果：<b class="gold">${ME.rank ? ME.rank + '位' : '-'}</b> ／ ${Z.fmtNum(ME.coins)} COIN</p></div>`;
+      case 'ending': return `<div class="card center"><div class="code">MISSION COMPLETE</div><div class="wait-anim">🎉</div><div class="big">任務完了！<br>おつかれさまでした</div>
+        <p class="muted">${esc(s.message || '')}</p></div>`;
+      default: return waitCard(s.title, '');
+    }
+  }
+
+  const waitCard = (title, sub) => `<div class="card center"><div class="wait-anim">⏳</div><div class="big">${esc(title)}</div><p class="muted">${esc(sub)}</p></div>`;
+  const navigatorCard = (ch, text) => (text ? `<div class="card" style="display:flex;gap:12px;align-items:center">${Z.character(ch)}<div><b class="code">${esc(ch ? ch.name : 'SYSTEM')}</b><div style="margin-top:4px;line-height:1.5">${esc(text)}</div></div></div>` : '');
+
+  function gameView(g) {
+    const head = `<div class="code">${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム戦' : '個人戦'}</div><h2 style="margin:4px 0 0">${esc(g.title)}</h2>`;
+    if (g.phase === 'intro') {
+      return `<div class="card">${head}<p class="muted" style="margin:4px 0 12px">${esc(g.subtitle || '')}</p><ol class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol></div>
+        ${g.navigator ? navigatorCard(C(g.navigator.characterId), g.navigator.text) : ''}
+        <div class="card center muted">スタートの合図を待て…</div>`;
+    }
+    if (g.phase === 'memory') {
+      if (g.memory && g.memory.onPhones) {
+        return `<div class="card">${head}<p class="big">図鑑を記憶せよ！</p><div class="dex-grid">${(g.memory.monsterIds || []).map(M).filter(Boolean).map((m) => `<div class="dex-cell"><div class="pic">${Z.monsterSVG(m)}</div>${esc(m.name)}<br><span class="muted">${esc(m.type)}・${esc(m.colorName || '')}</span></div>`).join('')}</div></div>`;
+      }
+      return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの図鑑を<br>覚えろ！</div><p class="muted">名前・色・タイプ</p></div>`;
+    }
+    const play = ME.play || {};
+    if (g.phase === 'result') {
+      const sm = play.summary || {};
+      return `<div class="card center">${head}<div class="result-box"><div class="code">MISSION RESULT</div>
+        <div class="gain">+${sm.coins || 0} COIN</div><p class="big">${sm.rank ? `${sm.rank}位 <span class="muted" style="font-size:16px">/ ${sm.total}${g.scope === 'team' ? 'チーム' : '人'}</span>` : '-'}</p></div></div>
+        ${(g.unlockEvidence || []).length ? evidenceCard(false, g.unlockEvidence) : ''}`;
+    }
+    if (g.mode === 'rush') return rushView(g, play, head);
+    if (g.mode === 'sheet') return sheetView(g, play, head);
+    return hostView(g, play, head);
+  }
+
+  // ---- host（1問ずつ） ----
+  function hostView(g, play, head) {
+    const q = g.question;
+    if (!q) return waitCard('次の問題を待っています', '');
+    const reveal = ['reveal', 'result'].includes(g.phase);
+    const qhead = `<div class="code">Q${g.qIndex + 1} / ${g.questionCount}${q.points ? ` ・ ${q.points} COIN` : ''}</div><div class="q-prompt">${esc(q.prompt)}</div>`;
+    if (play.kidCard && !reveal) {
+      const k = play.kidCard;
+      return `<div class="kid-card"><div class="kc-label">🤫 子供エージェントだけのひみつ</div>${k.imageUrl ? `<img src="${esc(k.imageUrl)}" alt="">` : ''}
+        <div class="kc-text">${esc(k.text || '')}</div><div class="kc-hint">${esc(k.hint || 'ジェスチャーで伝えよう！')}</div></div>`;
+    }
+    if (reveal) {
+      const r = play.result || {};
+      const ok = r.correct || (q.type === 'tap' && r.score > 0);
+      const mon = q.capture && r.correct ? M(q.capture) : null;
+      return `<div class="card">${qhead}
+        <div class="result-box"><div class="mark ${ok ? 'ok' : 'ng'}">${ok ? '◯' : '×'}</div><div class="big">${ok ? '正解！' : r.none ? '未回答' : '残念…'}</div>
+        ${r.score ? `<div class="gain">+${r.score} COIN</div>` : ''}
+        ${mon ? `<div class="capture"><div class="pic">${Z.monsterSVG(mon)}</div><div class="big">${esc(mon.name)} を捕獲した！</div></div>` : ''}</div>
+        ${optionsHTML(q, { answer: q.answer, chosen: play.answer ? play.answer.value : null, disabled: true })}
+        ${q.explanation ? `<p class="muted" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>`;
+    }
+    const answered = play.answer;
+    if (answered || g.phase === 'closed') {
+      const val = answered ? answered.value : null;
+      return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
+        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">正解発表を待て…</span></div></div>`;
+    }
+    if (q.type === 'text') {
+      return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
+        <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div></div>`;
+    }
+    if (g.scope === 'team') {
+      const d = play.draft;
+      const chosen = d ? d.value : null;
+      const who = d && d.by ? (P(d.by) || {}).name : '';
+      return `<div class="card">${qhead}${optionsHTML(q, { chosen, act: 'draft' })}
+        <div class="draft-by">${d ? `選択中：<b>${Z.letter(chosen)}</b>（${esc(who)}）チームで相談しよう` : 'チームで相談して選ぼう（選択はチーム全員に共有）'}</div>
+        ${ME.canSubmit ? `<button class="btn" data-act="submit" ${chosen == null ? 'disabled' : ''}>チームの答えとして確定</button>` : '<div class="muted center">確定はチーム代表者が行います</div>'}</div>`;
+    }
+    const chosen = local.sel[q.id];
+    return `<div class="card">${qhead}${optionsHTML(q, { chosen, act: 'pick' })}
+      <div style="margin-top:12px"><button class="btn" data-act="submit" ${chosen == null ? 'disabled' : ''}>この答えで決定</button></div></div>`;
+  }
+
+  function optionsHTML(q, { chosen = null, answer = null, disabled = false, act = '', qid = '' } = {}) {
+    const many = q.options.length > 4;
+    return `<div class="opts ${many ? 'grid2' : ''}">${q.options.map((o, i) => {
+      const cls = [Number(chosen) === i && chosen !== null ? 'sel' : '', answer !== null && Number(answer) === i ? 'correct' : '', answer !== null && Number(chosen) === i && Number(answer) !== i ? 'wrong' : ''].join(' ');
+      return `<button class="opt ${cls}" ${disabled ? 'disabled' : `data-act="${act}" data-i="${i}" data-q="${esc(qid || q.id)}"`}><span class="l">${Z.letter(i)}</span>${o.image ? `<img src="${esc(o.image)}" alt="">` : ''}<span>${esc(o.text)}</span></button>`;
+    }).join('')}</div>`;
+  }
+
+  // ---- sheet（まとめて回答） ----
+  function sheetView(g, play, head) {
+    const qs = g.questions || [];
+    const submitted = !!play.submitted;
+    const open = g.phase === 'play' && !submitted;
+    const results = play.results || {};
+    const parts = [];
+    if ((g.suspects || []).length) {
+      parts.push(`<div class="card"><h3>SUSPECTS</h3><div class="suspects">${g.suspects.map(C).filter(Boolean).map((c) => `<div>${Z.character(c)}<div>${esc(c.name)}</div><small class="muted">${esc(c.role || '')}</small></div>`).join('')}</div></div>`);
+    }
+    if (g.showEvidence) {
+      parts.push(`<details class="evid"><summary>📁 証拠ファイルを見る（${V.evidence.length}/${V.evidenceIds.length}）</summary>${V.evidence.map((e) => `<div class="ev"><b>${esc(e.id)}</b><strong>${esc(e.title)}</strong>${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p><p style="color:#6b5a3a">入手：${esc(e.source || '')}</p></div>`).join('')}</details>`);
+    }
+    const qhtml = qs.map((q, i) => {
+      const revealed = q.answer !== undefined;
+      const draft = play.drafts && play.drafts[q.id];
+      const ans = play.answers ? play.answers[q.id] : undefined;
+      const cur = submitted || !open ? ans : (draft ? draft.value : undefined);
+      const res = results[q.id];
+      let body;
+      if (q.type === 'tap') body = tapHTML(q, cur || [], open, revealed);
+      else if (q.type === 'text') body = open ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
+      else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !open, act: 'draft' });
+      return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
+        ${revealed && res ? `<div class="center" style="margin-top:6px"><span class="pill ${res.score > 0 ? 'ok' : 'red'}">${res.score > 0 ? `◯ +${res.score} COIN` : '× 0 COIN'}</span></div>` : ''}
+        ${draft && open && g.scope === 'team' && draft.by && draft.by !== ME.me.id ? `<div class="draft-by">最終更新：${esc((P(draft.by) || {}).name || '')}</div>` : ''}</div>`;
+    }).join('');
+    parts.push(`<div class="card">${head}${g.scope === 'team' && open ? '<p class="muted" style="font-size:13px">選択内容はチーム全員にリアルタイム共有されます</p>' : ''}${qhtml}
+      ${open ? (g.scope === 'team' && !ME.canSubmit ? '<div class="muted center">提出はチーム代表者が行います</div>' : `<button class="btn" data-act="sheetSubmit">${g.scope === 'team' ? 'チームの回答を提出' : '回答を提出'}</button>`) : ''}
+      ${submitted ? `<div class="locked">${play.submitted.auto ? '時間切れのため、その時点の回答で自動提出されました' : '提出済み！'}<br><span class="muted" style="font-weight:400">正解発表を待て…</span></div>` : ''}
+      ${!open && !submitted && g.phase === 'closed' ? '<div class="locked">締切！</div>' : ''}</div>`);
+    return parts.join('');
+  }
+
+  function tapHTML(q, taps, open, revealed) {
+    const aspect = q.aspect || 0.75;
+    const marks = (taps || []).map((t, i) => `<span class="tap-mark" style="left:${t.x}%;top:${t.y}%">${i + 1}</span>`).join('');
+    const spots = revealed && q.spots ? q.spots.map((s) => `<span class="tap-spot" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
+    return `<div class="tap-wrap" style="margin-bottom:8px"><img src="${esc(q.image)}" alt=""><span class="lbl">BEFORE</span></div>
+      <div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">AFTER ・ タップ</span>${spots}${marks}</div>
+      <div class="tap-info"><span>マーク ${taps.length} / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">マークをもう一度タップで取消</span>' : ''}</div>`;
+  }
+
+  // ---- rush（連続回答） ----
+  function rushView(g, play, head) {
+    const r = play.rush;
+    if (g.phase === 'play' && (!r || !r.question)) {
+      if (r && r.finished) return `<div class="card center">${head}<div class="wait-anim">🏁</div><div class="big">全問クリア！</div><p>正解 ${r.correct} 問</p></div>`;
+      return `<div class="card center">${head}<div class="wait-anim">❓</div><div class="big">スタート！</div></div>`;
+    }
+    if (g.phase !== 'play') {
+      return `<div class="card center">${head}<div class="wait-anim">🏁</div><div class="big">TIME UP!</div>
+        <div class="rush-stats"><div><b>${r ? r.correct : 0}</b><small>正解</small></div><div><b>${r ? r.answered : 0}</b><small>回答</small></div></div><p class="muted">結果発表を待て…</p></div>`;
+    }
+    const q = r.question;
+    const spinning = r.lockUntil && Z.now() < r.lockUntil;
+    if (spinning) setTimeout(renderAll, Math.max(50, r.lockUntil - Z.now() + 30));
+    return `<div class="card">${head}
+      <div class="rush-stats" style="margin-top:10px"><div><b>${r.correct}</b><small>正解</small></div><div><b>${r.answered}</b><small>回答</small></div><div><b>${(r.correct || 0) * (Number(g.pointsPerCorrect) || 0) || '-'}</b><small>COIN</small></div></div>
+      <div class="code">❓ ハテナボックス #${r.idx + 1}</div><div class="q-prompt">${esc(q.prompt)}</div>
+      ${optionsHTML(q, { act: 'rush' })}</div>
+      ${spinning ? '<div class="spin"><div class="car">🏎️</div>スピン中…</div>' : ''}`;
+  }
+
+  // ---------------------------------------------------------
+  // 他タブ
+  // ---------------------------------------------------------
+  function evidenceCard(all, ids) {
+    const list = ids ? V.evidence.filter((e) => ids.includes(e.id)) : V.evidence;
+    if (!list.length) return all ? '<div class="card center muted">まだ証拠はありません</div>' : '';
+    return `<div class="card"><h3>EVIDENCE ${ids ? 'ACQUIRED' : `${V.evidence.length}/${V.evidenceIds.length}`}</h3>${list.map((e) => `<div class="ev"><b>${esc(e.id)}</b><strong>${esc(e.title)}</strong>${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p></div>`).join('')}</div>`;
+  }
+
+  function missionsView() {
+    const ms = ME.missions || [];
+    return `<div class="card"><h3>PERSONAL MISSIONS</h3>${ms.length ? ms.map((m) => `<div style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,.08)">
+        <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(m.title)}</b><span class="pill ${m.done ? 'ok' : 'gold'}">${m.done ? '達成 ✓' : '+' + m.coin + ' COIN'}</span></div>
+        <div class="muted" style="font-size:14px;margin-top:6px;line-height:1.5">${esc(m.description || '')}</div></div>`).join('') : '<p class="muted">現在あなたへの秘密ミッションはありません</p>'}
+      <p class="muted" style="font-size:12px">※ 達成したら運営に申告してください。運営が確認すると COIN が加算されます。</p></div>
+      ${evidenceCard(true)}`;
+  }
+
+  function passportView() {
+    const m = ME.me;
+    const t = ME.team;
+    const stamps = V.gamesSummary.map((g) => {
+      const got = (ME.stamps || []).includes(g.id);
+      return `<div class="stamp ${got ? 'got' : ''}">${got ? `<b>${esc(g.code)}</b>CLEAR` : esc(g.code)}<span style="font-size:9px">${esc(g.title)}</span></div>`;
+    }).join('');
+    const caps = ME.captures || [];
+    const mons = V.monsters.filter((x) => !(ME.partner && ME.partner.chain.includes(x.id)));
+    const partner = ME.partner ? M(ME.partner.chain[ME.partner.stage] || ME.partner.chain[0]) : null;
+    return `<div class="passport"><div class="code" style="margin-bottom:10px">LIVANT AGENT PASSPORT</div>
+        <div class="row">${Z.avatar(m)}<div><div class="nm">${esc(m.name)}</div>
+          <div class="meta">ID ${esc(m.agentId || '')}<br>${t ? `UNIT ${esc(t.unit || '-')} ／ ${esc(t.name)}` : ''}${m.title ? `<br>${esc(m.title)}` : ''}<br>${m.role === 'child' ? 'JUNIOR AGENT' : 'AGENT'}</div></div></div>
+        <button class="btn secondary" style="margin-top:14px;padding:10px;font-size:14px" data-act="avatar">アバターを変更</button></div>
+      <div class="card" style="margin-top:14px"><h3>MISSION STAMPS</h3><div class="stamps">${stamps}</div></div>
+      ${partner ? `<div class="card"><h3>PARTNER</h3><div class="partner"><div class="pic">${Z.monsterSVG(partner)}</div><div><div class="big">${esc(partner.name)}</div><div class="muted">${esc(partner.type)}タイプ ・ 進化段階 ${ME.partner.stage + 1}/${ME.partner.chain.length}</div>${partner.ability ? `<div style="margin-top:6px;font-size:14px">${esc(partner.ability)}</div>` : ''}</div></div></div>` : ''}
+      <div class="card"><h3>MONSTER DEX ${caps.length}/${mons.length}</h3><div class="dex-grid">${mons.map((x) => `<div class="dex-cell ${caps.includes(x.id) ? '' : 'no'}"><div class="pic">${Z.monsterSVG(x)}</div><span>${caps.includes(x.id) ? esc(x.name) : '？？？'}</span></div>`).join('')}</div></div>`;
+  }
+
+  function coinView() {
+    const hist = ME.ledger || [];
+    return `<div class="card coin-big"><div class="code">TOTAL</div><div class="n">${Z.fmtNum(ME.coins)}</div><div class="muted">COIN</div>
+        <div class="bounty">WANTED ${esc(Z.fmtBounty(ME.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
+        ${ME.me.competing ? `<p style="margin:12px 0 0">${ME.me.role === 'child' ? 'ジュニア' : '個人'}ランキング <b class="gold">${ME.rank || '-'}位</b> / ${ME.rankTotal}</p>` : ''}
+        ${ME.team ? `<p class="muted" style="margin:4px 0 0">${esc(ME.team.name)}：${ME.team.score} pt（${ME.team.rank || '-'}位）</p>` : ''}</div>
+      <div class="card"><h3>HISTORY</h3><ul class="hist">${hist.length ? hist.map((e) => `<li><span class="tm">${Z.clock(e.at)}</span><span>${esc(e.reason)}${e.kind === 't' ? ' <span class="pill">チーム</span>' : ''}</span><span class="amt ${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+' : ''}${e.amount}</span></li>`).join('') : '<li class="muted">まだ COIN はありません</li>'}</ul></div>`;
+  }
+
+  function teamView() {
+    const t = ME.team;
+    const members = t ? V.participants.filter((p) => p.teamId === t.id) : [];
+    return `${t ? `<div class="card" style="border-color:${esc(t.color)}"><div class="code">UNIT ${esc(t.unit || '')}</div><h2 style="color:${esc(t.color)}">${esc(t.name)}</h2>
+        <p>チームスコア <b class="gold">${t.score}</b> ・ ${t.rank || '-'}位</p>
+        ${members.map((p) => `<div class="rank-row ${p.id === ME.me.id ? 'me' : ''}">${Z.avatar(p)}<span>${esc(p.name)}${t.leaderId === p.id ? ' 👑' : ''}</span><span class="sc" style="font-size:12px;color:${p.online ? 'var(--ok)' : 'var(--muted)'}">${p.online ? '● ONLINE' : p.joined ? '○ OFFLINE' : '未ログイン'}</span></div>`).join('')}</div>` : '<div class="card">チーム未設定</div>'}
+      <div class="card"><h3>UNIT RANKING</h3>${V.scores.teams.map((r) => { const tt = T(r.tid) || {}; return `<div class="rank-row ${t && r.tid === t.id ? 'me' : ''}"><span class="rk">${r.rank}</span><span class="team-dot" style="background:${esc(tt.color)}"></span>${esc(tt.name)}<span class="sc">${r.score}</span></div>`; }).join('')}</div>`;
+  }
+
+  // ---------------------------------------------------------
+  // 通知・演出
+  // ---------------------------------------------------------
+  function onMe(prev, m) {
+    // 新着通知
+    for (const n of m.notifications || []) {
+      if (seenNotes.has(n.id)) continue;
+      seenNotes.add(n.id);
+      if (notesInit) { unread += 1; Z.toast(n.text, n.kind === 'coin' || n.kind === 'mission' ? 'ok' : ''); vibrate(80); }
+    }
+    notesInit = true;
+    // 正解・不正解の演出
+    const g = V && V.game;
+    const play = m.play || {};
+    if (g && g.mode === 'host' && play.result && g.phase === 'reveal') {
+      const k = `${g.id}:${play.qId}`;
+      if (lastResultKey !== k) {
+        lastResultKey = k;
+        if (prev) flashFx(play.result.correct || play.result.score > 0 ? '◯' : '×', play.result.correct || play.result.score > 0 ? 'ok' : 'ng');
+      }
+    }
+    // 進化
+    if (m.partner) {
+      if (lastStage !== null && m.partner.stage > lastStage) {
+        const mon = M(m.partner.chain[m.partner.stage]);
+        const el = $('#fxLayer');
+        el.innerHTML = `<div class="fx evo"><div class="pic">${Z.monsterSVG(mon)}</div><b>おめでとう！</b><br>${esc(mon ? mon.name : '')} に進化した！</div>`;
+        el.classList.remove('hidden');
+        vibrate([100, 60, 100, 60, 200]);
+        setTimeout(() => el.classList.add('hidden'), 3200);
+      }
+      lastStage = m.partner.stage;
+    }
+  }
+
+  function flashFx(text, cls) {
+    const el = $('#fxLayer');
+    el.innerHTML = `<div class="fx ${cls}">${esc(text)}</div>`;
+    el.classList.remove('hidden');
+    vibrate(cls === 'ok' ? 60 : [60, 40, 60]);
+    clearTimeout(flashFx._t);
+    flashFx._t = setTimeout(() => el.classList.add('hidden'), 800);
+  }
+
+  function autoTab() {
+    const g = V.game;
+    const k = `${V.scene ? V.scene.id : ''}:${V.phase}:${V.qIndex}`;
+    if (k === lastPhaseKey) return;
+    lastPhaseKey = k;
+    if (g && ['memory', 'question', 'play', 'reveal', 'result'].includes(g.phase)) tab = 'play';
+    if (V.scene && ['story', 'vs', 'lobby'].includes(V.scene.type)) tab = tab === 'play' ? 'play' : tab;
+  }
+
+  function openOverlay(html, kind = '') {
+    const o = $('#overlay');
+    o.dataset.kind = kind;
+    o.innerHTML = `<div class="sheet">${html}</div>`;
+    o.classList.remove('hidden');
+  }
+  function closeOverlay() { const o = $('#overlay'); o.classList.add('hidden'); o.innerHTML = ''; o.dataset.kind = ''; }
+  $('#overlay').addEventListener('click', (e) => { if (e.target.id === 'overlay') closeOverlay(); });
+
+  function openAvatar() {
+    const cur = ME.me.avatar;
+    openOverlay(`<h3 class="code">SELECT AVATAR</h3><p class="muted" style="font-size:14px">スクリーンやランキングに表示されるアバターを選んでね</p>
+      <div class="avatars">${AVATARS.map((a) => `<button class="${a === cur ? 'on' : ''}" data-act="setAvatar" data-a="${a}">${a}</button>`).join('')}</div>
+      <button class="btn secondary" style="margin-top:14px" data-act="closeAvatar">あとで</button>`, 'avatar');
+  }
+
+  // ---------------------------------------------------------
+  // 操作
+  // ---------------------------------------------------------
+  document.addEventListener('click', async (e) => {
+    const tabBtn = e.target.closest('#tabs button');
+    if (tabBtn) { tab = tabBtn.dataset.tab; lastKey = ''; renderAll(); window.scrollTo(0, 0); return; }
+    const tapEl = e.target.closest('[data-tap]');
+    if (tapEl) return onTap(e, tapEl);
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    const g = V && V.game;
+    const play = (ME && ME.play) || {};
+    Z.audioUnlock();
+    switch (act) {
+      case 'claim': {
+        const p = P(el.dataset.pid);
+        if (!p) return;
+        openOverlay(`<div class="center"><div style="font-size:40px">${Z.avatar(p)}</div><p class="big">${esc(p.name)}</p><p class="muted">この名前でログインしますか？</p>
+          ${p.online ? '<p style="color:var(--danger);font-size:14px">※ 別の端末でログイン中です。本人であればそのまま進めてOKです。</p>' : ''}
+          <button class="btn" data-act="claimOk" data-pid="${esc(p.id)}">ログインする</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+        return;
+      }
+      case 'claimOk': {
+        const r = await Z.emit(socket, 'player:claim', { pid: el.dataset.pid });
+        closeOverlay();
+        if (!r.ok) return Z.toast(r.error || 'ログインできませんでした', 'error');
+        token = r.token;
+        tokenInvalid = false;
+        localStorage.setItem(LS_KEY, token);
+        socket.auth.token = token;
+        return;
+      }
+      case 'close': return closeOverlay();
+      case 'notes': {
+        unread = 0;
+        renderTop();
+        const notes = ME.notifications || [];
+        openOverlay(`<h3 class="code">NOTIFICATIONS</h3>${notes.length ? notes.map((n) => `<div class="note">${n.characterId ? Z.character(C(n.characterId)) : '<span style="font-size:22px">📡</span>'}<div><span class="tm mono muted" style="font-size:11px">${Z.clock(n.at)}</span><br>${esc(n.text)}</div></div>`).join('') : '<p class="muted">通知はありません</p>'}
+          <button class="btn secondary" style="margin-top:14px" data-act="close">閉じる</button>`);
+        return;
+      }
+      case 'avatar': return openAvatar();
+      case 'setAvatar': {
+        const r = await Z.emit(socket, 'player:avatar', { avatar: el.dataset.a });
+        localStorage.setItem(LS_AV, '1');
+        closeOverlay();
+        if (!r.ok) Z.toast(r.error, 'error');
+        return;
+      }
+      case 'closeAvatar': localStorage.setItem(LS_AV, '1'); return closeOverlay();
+      case 'pick': local.sel[el.dataset.q] = Number(el.dataset.i); lastKey = ''; return renderAll();
+      case 'draft': {
+        const q = findQ(el.dataset.q);
+        if (!q || !g) return;
+        const r = await Z.emit(socket, 'player:draft', { gameId: g.id, qId: q.id, value: Number(el.dataset.i) });
+        if (!r.ok) Z.toast(r.error, 'error');
+        return;
+      }
+      case 'submit': {
+        if (!g || busy) return;
+        const q = g.question;
+        let value;
+        if (q.type === 'text') value = local.text[q.id] || '';
+        else if (g.scope === 'team') value = play.draft ? play.draft.value : null;
+        else value = local.sel[q.id];
+        if (value === null || value === undefined || value === '') return Z.toast('答えを選んでください', 'error');
+        busy = true;
+        const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value });
+        busy = false;
+        if (!r.ok) Z.toast(r.error, 'error'); else vibrate(40);
+        return;
+      }
+      case 'sheetSubmit': {
+        if (!g || busy) return;
+        const qs = g.questions || [];
+        const missing = qs.filter((q) => !(play.drafts && play.drafts[q.id] && play.drafts[q.id].value !== null && !(Array.isArray(play.drafts[q.id].value) && !play.drafts[q.id].value.length))).length;
+        openOverlay(`<div class="center"><p class="big">回答を提出しますか？</p>${missing ? `<p style="color:var(--danger)">未回答が ${missing} 問あります</p>` : ''}<p class="muted">提出後は変更できません</p>
+          <button class="btn" data-act="sheetSubmitOk">提出する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+        return;
+      }
+      case 'sheetSubmitOk': {
+        closeOverlay();
+        busy = true;
+        // テキスト回答の下書きを送ってから提出
+        for (const q of (g.questions || []).filter((x) => x.type === 'text')) {
+          if (local.text[q.id] != null) await Z.emit(socket, 'player:draft', { gameId: g.id, qId: q.id, value: local.text[q.id] });
+        }
+        const r = await Z.emit(socket, 'player:submitSheet', { gameId: g.id });
+        busy = false;
+        if (!r.ok) Z.toast(r.error, 'error'); else { vibrate(60); Z.toast('提出しました！', 'ok'); }
+        return;
+      }
+      case 'rush': {
+        if (!g || busy || !play.rush || !play.rush.question) return;
+        busy = true;
+        const r = await Z.emit(socket, 'player:rush', { gameId: g.id, qId: play.rush.question.id, value: Number(el.dataset.i) });
+        busy = false;
+        if (r.ok) flashFx(r.correct ? '◯' : '×', r.correct ? 'ok' : 'ng');
+        else if (r.error && !/スピン/.test(r.error)) Z.toast(r.error, 'error');
+        return;
+      }
+      default:
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el.classList.contains('txt')) return;
+    local.text[el.dataset.q] = el.value;
+    const g = V && V.game;
+    if (g && g.mode === 'sheet') {
+      clearTimeout(el._t);
+      el._t = setTimeout(() => Z.emit(socket, 'player:draft', { gameId: g.id, qId: el.dataset.q, value: el.value }), 500);
+    }
+  });
+
+  function findQ(qId) {
+    const g = V && V.game;
+    if (!g) return null;
+    if (g.question && g.question.id === qId) return g.question;
+    return (g.questions || []).find((q) => q.id === qId) || null;
+  }
+
+  async function onTap(e, wrap) {
+    const g = V && V.game;
+    const q = findQ(wrap.dataset.tap);
+    if (!g || !q) return;
+    const rect = wrap.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const play = ME.play || {};
+    const cur = (play.drafts && play.drafts[q.id] && play.drafts[q.id].value) || [];
+    const aspect = q.aspect || 0.75;
+    const near = cur.findIndex((t) => Math.hypot(t.x - x, (t.y - y) * aspect) < 5);
+    let next;
+    if (near >= 0) next = cur.filter((_, i) => i !== near);
+    else if (cur.length >= q.maxTaps) return Z.toast(`マークは最大 ${q.maxTaps} 個までです`, 'error');
+    else next = cur.concat({ x, y });
+    vibrate(20);
+    const r = await Z.emit(socket, 'player:draft', { gameId: g.id, qId: q.id, value: next });
+    if (!r.ok) Z.toast(r.error, 'error');
+  }
+
+  // ---------------------------------------------------------
+  // タイマーバー
+  // ---------------------------------------------------------
+  function tick() {
+    requestAnimationFrame(tick);
+    const bar = $('#timebar');
+    if (!V || !ME || tab !== 'play') { bar.classList.add('hidden'); return; }
+    const ts = Z.timerState(V.timer);
+    if (!ts) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    const frac = ts.total ? ts.remaining / ts.total : 0;
+    bar.querySelector('i').style.width = (ts.countdown > 0 ? 100 : frac * 100) + '%';
+    bar.querySelector('span').textContent = ts.paused ? '一時停止中' : ts.countdown > 0 ? `まもなく開始… ${Math.ceil(ts.countdown)}` : `残り ${Z.fmtTime(ts.remaining)}`;
+    bar.classList.toggle('danger', ts.remaining <= 10);
+  }
+  requestAnimationFrame(tick);
+})();

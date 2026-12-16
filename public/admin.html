@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIVANT 運営画面 — ZERO SYSTEM</title>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin">
+<div id="loginBox" class="hidden"></div>
+<div id="shell" class="hidden">
+  <nav id="nav">
+    <div class="brand">LIVANT<small>ZERO SYSTEM</small></div>
+    <button data-tab="live">🎬 本番進行</button>
+    <button data-tab="timeline">🗂 タイムライン</button>
+    <button data-tab="games">🎮 ゲーム管理</button>
+    <button data-tab="people">👥 参加者・チーム</button>
+    <button data-tab="coin">🪙 COIN・配点</button>
+    <button data-tab="missions">🗝 任務・通知</button>
+    <button data-tab="story">📁 キャラ・証拠</button>
+    <button data-tab="media">🎞 映像・BGM</button>
+    <button data-tab="settings">⚙️ 設定・デザイン</button>
+    <div class="nav-foot">
+      <a href="/screen" target="_blank">会場画面 ↗</a>
+      <a href="/kids" target="_blank">子供カード ↗</a>
+      <a href="/play" target="_blank">参加者画面 ↗</a>
+      <span id="saveState"></span>
+    </div>
+  </nav>
+  <div id="panel"></div>
+</div>
+<div id="modal" class="hidden"></div>
+<datalist id="dl-video"></datalist>
+<datalist id="dl-audio"></datalist>
+<datalist id="dl-image"></datalist>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/admin.js"></script>
+</body>
+</html>
