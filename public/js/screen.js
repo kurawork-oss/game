@@ -1,0 +1,725 @@
+/* 会場画面（メインスクリーン） */
+(function () {
+  'use strict';
+  const { esc, $ } = Z;
+  const params = new URLSearchParams(location.search);
+  const preview = params.has('preview');
+  const socket = Z.connect({ role: 'screen' });
+
+  let V = null;
+  let lastKey = '';
+  let lastFxId = null;
+  let lastVideoCmd = null;
+  let lastBgmCmd = null;
+  let unlocked = preview;
+  let videoVisible = false;
+  let lastCount = null;
+  let lastTickSec = null;
+  const entryQueue = [];
+  let entryBusy = false;
+  let noticeTimer = null;
+  let flashTimer = null;
+
+  Z.fitStage($('#stage'));
+  const video = $('#video');
+  const bgm = $('#bgm');
+  if (preview) {
+    $('#unlock').remove();
+    video.muted = true;
+    bgm.muted = true;
+  } else {
+    $('#unlockBtn').onclick = () => {
+      Z.audioUnlock();
+      unlocked = true;
+      $('#unlock').remove();
+      lastBgmCmd = null;
+      lastVideoCmd = null;
+      if (V) handleMedia(true);
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    };
+  }
+
+  socket.on('view', (v) => {
+    const first = !V;
+    V = v;
+    Z.applyDesign(v.design);
+    if (first) lastFxId = v.fx ? v.fx.id : 0;
+    render();
+    handleFx();
+    handleMedia(first);
+  });
+
+  // ---------------------------------------------------------
+  // 参照
+  // ---------------------------------------------------------
+  const P = (id) => V.participants.find((p) => p.id === id);
+  const T = (id) => V.teams.find((t) => t.id === id);
+  const C = (id) => V.characters.find((c) => c.id === id);
+  const M = (id) => V.monsters.find((m) => m.id === id);
+  const subjName = (g, sid) => (g && g.scope === 'team' ? (T(sid) || {}).name : (P(sid) || {}).name) || sid;
+  const subjColor = (g, sid) => {
+    if (g && g.scope === 'team') return (T(sid) || {}).color || '#3fa7ff';
+    const p = P(sid);
+    return (p && (T(p.teamId) || {}).color) || '#3fa7ff';
+  };
+  const setHTML = (el, html) => { if (el && el._h !== html) { el.innerHTML = html; el._h = html; } };
+
+  // ---------------------------------------------------------
+  // メイン描画
+  // ---------------------------------------------------------
+  function render() {
+    const s = V.scene;
+    const g = V.game;
+    $('#hudLogo').textContent = V.design.logoText || 'LIVANT';
+    $('#hudCode').textContent = g ? g.code : (s ? s.code || '' : '');
+    $('#hudTitle').textContent = s ? (g ? `${g.title}${g.subtitle ? ' ｜ ' + g.subtitle : ''}` : s.title) : '';
+    $('#hud').classList.toggle('hidden', !s || s.type === 'lobby' || (s.type === 'story' && s.effect === 'boot'));
+    $('#paused').classList.toggle('hidden', !V.paused);
+
+    const strip = (x) => x && { ...x, progress: undefined, race: undefined };
+    const key = JSON.stringify({
+      s, ph: V.phase, q: V.qIndex, r: g ? g.revealIndex : null, l: V.lineIndex, rr: V.rankReveal, g: strip(g),
+      ev: V.evidence.map((e) => e.id), d: V.design.logoText,
+      sc: s && ['ranking', 'awards', 'ending'].includes(s.type) ? V.scores : null,
+      people: s && ['vs', 'ranking', 'awards', 'ending'].includes(s.type) ? V.participants.map((p) => [p.id, p.name, p.avatar, p.photo, p.teamId]) : null,
+      vv: videoVisible,
+    });
+    const main = $('#main');
+    if (key !== lastKey) {
+      lastKey = key;
+      main.innerHTML = renderScene();
+      main._raceBuilt = false;
+    }
+    updateSlots();
+    renderNavigator();
+    const miss = s && s.videoMissing && !preview ? `VIDEO ${s.video} 未配置` : '';
+    setHTML($('#missingBadge'), esc(miss));
+    $('#missingBadge').classList.toggle('hidden', !miss);
+  }
+
+  function renderScene() {
+    const s = V.scene;
+    if (!s) return '<div class="center-col"><div class="big-title">LIVANT</div></div>';
+    switch (s.type) {
+      case 'lobby': return renderLobby();
+      case 'story': return renderStory(s);
+      case 'vs': return renderVS();
+      case 'game': return V.game ? renderGame(V.game) : '<div class="center-col"><div class="sub-title">ゲームが未設定です</div></div>';
+      case 'evidence': return renderEvidence(s);
+      case 'ranking': return renderRanking(s);
+      case 'awards': return renderAwards(s);
+      case 'ending': return renderEnding(s);
+      default: return `<div class="center-col"><div class="big-title">${esc(s.title)}</div></div>`;
+    }
+  }
+
+  function updateSlots() {
+    setHTML($('[data-slot=lobby]'), V.scene && V.scene.type === 'lobby' ? lobbySlot() : '');
+    setHTML($('[data-slot=progress]'), progressSlot());
+    setHTML($('[data-slot=submits]'), submitsSlot());
+    if ($('.track')) updateRace();
+    setHTML($('[data-slot=leader]'), leaderSlot());
+  }
+
+  // ---------------------------------------------------------
+  // ロビー
+  // ---------------------------------------------------------
+  function renderLobby() {
+    const url = V.joinUrl || location.origin + '/play';
+    return `<div class="lobby">
+      <div class="lobby-left anim-up">
+        <div class="logo-big">${esc(V.design.logoText || 'LIVANT')}</div>
+        <div class="tagline">${esc(V.design.tagline || '')}</div>
+        <div class="qr-card"><img src="/api/qr.svg?text=${encodeURIComponent(url)}" alt="QR">
+          <div class="url">${esc(url.replace(/^https?:\/\//, ''))}</div>
+          <div class="hint">スマホで読み取ってエージェント登録</div></div>
+      </div>
+      <div class="lobby-right" data-slot="lobby"></div>
+    </div>`;
+  }
+  function lobbySlot() {
+    const comp = V.participants;
+    const joined = comp.filter((p) => p.joined).length;
+    return `<div class="lobby-count">AGENTS ONLINE <b>${joined}</b> / ${comp.length}</div>
+      <div class="lobby-teams">${V.teams.map((t) => `
+        <div class="lobby-team panel" style="--team:${esc(t.color)}">
+          <h3><span style="color:${esc(t.color)}">■</span>${esc(t.name)}<small>${esc(t.unit || '')}</small></h3>
+          ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined ? 'joined' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${esc(p.agentId || '')}</small></div>`).join('')}
+        </div>`).join('')}</div>`;
+  }
+
+  // ---------------------------------------------------------
+  // ストーリー
+  // ---------------------------------------------------------
+  function renderStory(s) {
+    if (videoVisible) return '';
+    const ch = C(s.characterId);
+    const lines = s.lines || [];
+    if (s.effect === 'boot') {
+      const out = lines.map((l, i) => `<div style="animation-delay:${0.3 + i * 0.9}s">&gt; ${esc(l)}</div>`).join('');
+      return `<div class="story"><div class="boot">${out}<div class="bar"><i></i></div></div>
+        <div class="boot-logo">${esc(V.design.logoText || 'LIVANT')}</div></div>`;
+    }
+    const idx = Math.min(V.lineIndex, Math.max(0, lines.length - 1));
+    const prev = lines.slice(Math.max(0, idx - 2), idx);
+    return `<div class="story ${esc(s.effect || '')}">
+      ${s.effect === 'alert' ? '<div class="alert-head">⚠ EMERGENCY ⚠</div>' : ''}
+      ${ch ? `<div>${Z.character(ch)}<div class="story-name">${esc(ch.name)}</div></div>` : ''}
+      ${prev.length ? `<div class="story-prev">${prev.map(esc).join('<br>')}</div>` : ''}
+      <div class="story-line" key="${idx}">${esc(lines[idx] || s.title)}</div>
+    </div>`;
+  }
+
+  // ---------------------------------------------------------
+  // VS
+  // ---------------------------------------------------------
+  function renderVS() {
+    const parts = [];
+    V.teams.forEach((t, i) => {
+      if (i) parts.push('<div class="vs-x">VS</div>');
+      const members = V.participants.filter((p) => p.teamId === t.id && p.competing);
+      parts.push(`<div class="vs-team" style="--team:${esc(t.color)};animation-delay:${i * 0.25}s">
+        <div class="vs-unit">${esc(t.unit || '')}</div>
+        <div class="vs-name">${esc(t.name)}</div>
+        <div class="vs-members">${members.map((p) => `<div class="vs-member">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
+      </div>`);
+    });
+    return `<div class="vs">${parts.join('')}</div>`;
+  }
+
+  // ---------------------------------------------------------
+  // ゲーム
+  // ---------------------------------------------------------
+  function renderGame(g) {
+    if (g.phase === 'intro') {
+      if (videoVisible) return '';
+      return `<div class="g-intro">
+        <div class="titles anim-up">
+          <div class="code-label">${esc(g.code)}</div>
+          <div class="big-title">${esc(g.title)}</div>
+          <div class="sub-title">${esc(g.subtitle || '')}</div>
+          <div class="badges"><span class="badge gold">${g.scope === 'team' ? 'チーム戦' : '個人戦'}</span>
+            <span class="badge">${g.mode === 'rush' ? 'スピード回答' : g.mode === 'sheet' ? 'まとめて回答' : `全${g.questionCount}問`}</span>
+            ${g.timeLimit ? `<span class="badge">制限時間 ${Z.fmtTime(g.timeLimit)}</span>` : ''}</div>
+        </div>
+        <div class="rules panel anim-up" style="animation-delay:.2s"><h3>MISSION RULES</h3>
+          <ol>${(g.rules || []).map((r, i) => `<li style="animation-delay:${0.4 + i * 0.12}s">${esc(r)}</li>`).join('')}</ol></div>
+      </div>`;
+    }
+    if (g.phase === 'memory' && g.memory) return renderMemory(g);
+    if (g.mode === 'rush') return renderRush(g);
+    if (g.mode === 'sheet') return renderSheet(g);
+    return renderHost(g);
+  }
+
+  function renderMemory(g) {
+    const mons = (g.memory.monsterIds || []).map(M).filter(Boolean);
+    return `<div class="memory">
+      <div class="dex">${mons.map((m, i) => `<div class="dex-card panel" style="animation-delay:${i * 0.05}s">
+        <div class="pic">${Z.monsterSVG(m)}</div>
+        <div class="nm">${esc(m.name)}</div>
+        <div class="tp"><span>${esc(m.type)}</span><span style="color:${esc(m.color)}">● ${esc(m.colorName || '')}</span></div>
+      </div>`).join('')}</div>
+      <div class="memory-side"><div class="badge red">記憶タイム</div><div>名前・色・タイプを<br>覚えろ！</div></div>
+    </div>`;
+  }
+
+  function optionsHTML(q, stats, reveal) {
+    const many = q.options.length > 4;
+    const total = stats ? stats.counts.reduce((a, b) => a + b, 0) : 0;
+    return `<div class="options ${many ? 'many' : ''} ${reveal ? 'reveal-mode' : ''}">${q.options.map((o, i) => {
+      const cnt = stats ? stats.counts[i] || 0 : 0;
+      const correct = reveal && Number(q.answer) === i;
+      return `<div class="opt ${correct ? 'correct' : ''}" style="animation:fadeUp .5s ${i * 0.06}s both">
+        <span class="l">${Z.letter(i)}</span>${o.image ? `<img src="${esc(o.image)}" alt="">` : ''}<span>${esc(o.text)}</span>
+        ${reveal ? `<span class="cnt">${cnt}</span><span class="bar" style="width:${total ? (cnt / total) * 100 : 0}%"></span>` : ''}
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  function tapPairHTML(q, stats, reveal) {
+    const aspect = q.aspect || 0.75;
+    const spots = reveal && q.spots ? q.spots.map((sp, i) => `<div class="spot" style="left:${sp.x}%;top:${sp.y}%;width:${sp.r * 2}%;height:${(sp.r * 2) / aspect}%;animation-delay:${i * 0.25}s"><span>${esc(sp.label || '')}</span></div>`).join('') : '';
+    return `<div class="tap-pair" style="--ar:${1 / aspect}">
+      <div class="tap-img"><img src="${esc(q.image)}" alt=""><span class="lbl">BEFORE</span></div>
+      <div class="tap-img"><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">AFTER</span>${spots}</div>
+    </div>`;
+  }
+
+  function renderHost(g) {
+    const q = g.question;
+    if (!q) return '<div class="center-col"><div class="sub-title">問題がありません</div></div>';
+    const reveal = g.phase === 'reveal' || g.phase === 'result';
+    if (g.phase === 'result') return renderResults(g);
+    const stats = g.stats;
+    let footer = '<div class="progress" data-slot="progress"></div>';
+    if (reveal && stats) {
+      const correct = Object.entries(stats.subjects).filter(([, r]) => r.correct).map(([sid]) => sid);
+      footer = `<div class="correct-list"><span class="lbl">CORRECT</span>${correct.length ? correct.map((sid) => g.scope === 'team'
+        ? `<span class="team-pill" style="--team:${esc(subjColor(g, sid))}">${esc(subjName(g, sid))}</span>`
+        : `${Z.avatar(P(sid))}<span>${esc(subjName(g, sid))}</span>`).join('') : '<span class="muted">正解者なし</span>'}</div>`;
+    }
+    return `<div class="q-wrap">
+      <div class="q-head anim-up"><div class="q-num">Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span></div><div class="q-prompt">${esc(q.prompt)}</div></div>
+      ${q.hasKidCard && !reveal ? '<div><span class="kid-banner">👀 子供エージェントのジェスチャーをよく見て！</span></div>' : ''}
+      <div class="q-body">
+        ${q.type === 'tap' ? tapPairHTML(q, stats, reveal) : `${q.image ? `<div class="q-image" style="background-image:url('${esc(q.image)}')"></div>` : ''}${q.type === 'text' ? `<div class="center-col"><div class="sub-title">${reveal ? esc(q.answer) : 'スマホに答えを入力'}</div></div>` : optionsHTML(q, stats, reveal)}`}
+      </div>
+      ${reveal && q.explanation ? `<div class="explain">${esc(q.explanation)}</div>` : ''}
+      <div class="q-foot">${footer}</div>
+      ${g.phase === 'closed' ? '<div class="stamp">締切</div>' : ''}
+    </div>`;
+  }
+
+  function progressSlot() {
+    const g = V.game;
+    if (!g || !g.progress) return '';
+    const pr = g.progress;
+    if (g.mode === 'sheet') return '';
+    const list = g.scope === 'team'
+      ? V.teams.map((t) => `<span class="team-pill ${pr.subjects.includes(t.id) ? '' : 'wait'}" style="--team:${esc(t.color)}">${esc(t.name)}${pr.subjects.includes(t.id) ? ' ✓' : ''}</span>`).join('')
+      : pr.subjects.map((sid) => Z.avatar(P(sid))).join('');
+    return `<div style="display:flex;align-items:center;gap:24px"><span>回答 <b>${pr.answered}</b> / ${pr.total}</span><span class="answered-list">${list}</span></div>`;
+  }
+
+  // ---- sheet（まとめて回答） ----
+  function renderSheet(g) {
+    if (g.phase === 'result') return renderResults(g);
+    if (g.phase === 'reveal') return renderSheetReveal(g);
+    const qs = g.questions || [];
+    const tapQ = qs.find((q) => q.type === 'tap');
+    let left;
+    if (tapQ) {
+      left = `<div class="q-wrap"><div class="q-prompt anim-up">${esc(tapQ.prompt)}</div>${tapPairHTML(tapQ, null, false)}</div>`;
+    } else {
+      left = `<div class="sheet-qs">${qs.map((q, i) => `<div class="sheet-q panel anim-up" style="animation-delay:${i * 0.08}s"><span class="q-num">Q${i + 1}</span><span>${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="pts">${q.points ? q.points + ' COIN' : ''}</span></div>`).join('')}</div>`;
+    }
+    const suspects = (g.suspects || []).map(C).filter(Boolean);
+    const right = `<div class="side-box panel">
+        ${suspects.length ? `<h3>SUSPECTS</h3><div class="suspects">${suspects.map((c) => `<div class="suspect">${Z.character(c)}<div>${esc(c.name)}</div><small>${esc(c.role || '')}</small></div>`).join('')}</div>` : ''}
+        ${g.showEvidence ? `<h3>EVIDENCE</h3><div class="ev-strip">${V.evidenceIds.map((id) => `<span class="ev-chip ${V.evidence.find((e) => e.id === id) ? '' : 'locked'}">${esc(id)}</span>`).join('')}</div>` : ''}
+        <h3>SUBMISSION</h3><div data-slot="submits"></div>
+        ${g.phase === 'closed' ? '<div class="badge red" style="text-align:center">締切</div>' : ''}
+      </div>`;
+    return `<div class="sheet-play">${left}${right}</div>`;
+  }
+  function submitsSlot() {
+    const g = V.game;
+    if (!g || g.mode !== 'sheet' || !['play', 'closed'].includes(g.phase)) return '';
+    const subs = g.progress ? g.progress.subjects : [];
+    if (g.scope === 'team') {
+      return V.teams.map((t) => `<div class="submit-row ${subs.includes(t.id) ? 'done' : ''}" style="--team:${esc(t.color)}">${esc(t.name)}<span class="st">${subs.includes(t.id) ? 'SUBMITTED ✓' : 'THINKING…'}</span></div>`).join('');
+    }
+    return `<div class="progress">提出 <b>${subs.length}</b> / ${g.progress ? g.progress.total : 0}</div>`;
+  }
+  function renderSheetReveal(g) {
+    const idx = g.revealIndex;
+    const q = (g.questions || [])[idx];
+    const st = (g.revealTable || [])[idx];
+    if (!q || !st) return '';
+    let answerText = '';
+    if (q.type === 'choice') answerText = `${Z.letter(Number(q.answer))}. ${(q.options[q.answer] || {}).text || ''}`;
+    else if (q.type === 'text') answerText = q.answer;
+    const subjects = g.scope === 'team' ? V.teams.map((t) => t.id) : Object.keys(st.subjects);
+    const rows = subjects.map((sid, i) => {
+      const r = st.subjects[sid];
+      let ans = '未回答';
+      if (r && q.type === 'choice' && Number.isInteger(r.value)) ans = `${Z.letter(r.value)}. ${(q.options[r.value] || {}).text || ''}`;
+      if (r && q.type === 'tap') ans = `発見 ${r.hits ? r.hits.length : 0} / ${q.spotsCount}`;
+      if (r && q.type === 'text') ans = r.value;
+      const ok = r && (q.type === 'tap' ? r.score > 0 : r.correct);
+      return `<div class="team-res panel" style="--team:${esc(subjColor(g, sid))};animation-delay:${0.6 + i * 0.25}s">
+        <span class="mark ${ok ? 'ok' : 'ng'}">${ok ? '◯' : '×'}</span>
+        <span>${esc(subjName(g, sid))}<span class="ans">${esc(ans)}</span></span>
+        <span class="pts">${r && r.score ? '+' + r.score : '0'}</span></div>`;
+    }).join('');
+    return `<div class="reveal-q">
+      <div class="q-head anim-up"><div class="q-num">Q${idx + 1}<span class="muted">/${g.questionCount}</span></div><div class="q-prompt">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</div></div>
+      ${q.type === 'tap' ? tapPairHTML(q, st, true) : `<div class="reveal-answer panel"><small>ANSWER ${q.points ? '・ ' + q.points + ' COIN' : ''}</small>${esc(answerText)}</div>`}
+      ${q.explanation ? `<div class="explain">${esc(q.explanation)}</div>` : ''}
+      <div class="team-results">${rows}</div>
+    </div>`;
+  }
+
+  // ---- rush（ハテナボックス・ラリー） ----
+  function renderRush(g) {
+    if (g.phase === 'result') return renderResults(g);
+    return `<div class="race">
+      <div class="track panel"></div>
+      <div class="leader panel"><h3>${g.phase === 'closed' ? 'FINISH!' : 'LIVE RANKING'}</h3><div data-slot="leader"></div>
+        ${g.phase === 'play' ? '<div style="text-align:center;margin-top:auto"><span class="qbox">?</span></div>' : ''}
+        ${g.phase === 'closed' ? '<div class="badge red" style="text-align:center;margin-top:auto">TIME UP</div>' : ''}</div>
+    </div>`;
+  }
+  function updateRace() {
+    const g = V.game;
+    const track = $('.track');
+    if (!g || !g.race || !track) return;
+    const goal = Math.max(1, g.goal || 10, ...g.race.map((r) => r.correct));
+    const order = V.participants.filter((p) => g.race.some((r) => r.pid === p.id)).map((p) => p.id);
+    if (track._order !== order.join(',')) {
+      track._order = order.join(',');
+      track.innerHTML = order.map((pid) => {
+        const p = P(pid);
+        const t = T(p.teamId) || {};
+        return `<div class="lane" data-pid="${esc(pid)}"><div class="who">${Z.avatar(p)}<span>${esc(p.name)}</span></div>
+          <div class="kart" style="--team:${esc(t.color || '#3fa7ff')}"><span class="car">🏎️</span><span class="num">0</span></div></div>`;
+      }).join('');
+    }
+    for (const r of g.race) {
+      const lane = track.querySelector(`[data-pid="${CSS.escape(r.pid)}"]`);
+      if (!lane) continue;
+      const kart = lane.querySelector('.kart');
+      const pct = Math.min(100, (r.correct / goal) * 100);
+      const prev = Number(kart.dataset.c || 0);
+      kart.style.left = `calc((100% - 120px) * ${pct / 100})`;
+      kart.querySelector('.num').textContent = r.correct;
+      if (r.correct > prev) { kart.classList.remove('boost'); void kart.offsetWidth; kart.classList.add('boost'); }
+      kart.dataset.c = r.correct;
+    }
+  }
+  function leaderSlot() {
+    const g = V.game;
+    if (!g || g.mode !== 'rush' || !g.race) return '';
+    let rank = 0; let last = null;
+    return g.race.slice(0, 8).map((r, i) => {
+      if (r.correct !== last) { rank = i + 1; last = r.correct; }
+      const p = P(r.pid) || {};
+      return `<div class="leader-row"><span class="rk">${rank}</span>${Z.avatar(p)}<span>${esc(p.name)}</span><span class="sc">${r.correct}</span></div>`;
+    }).join('');
+  }
+
+  // ---- 結果 ----
+  function renderResults(g) {
+    const rows = g.results || [];
+    const ev = (g.unlockEvidence || []).map((id) => V.evidence.find((e) => e.id === id)).filter(Boolean);
+    const isTap = g.mode === 'sheet' && (g.questions || []).some((q) => q.type === 'tap');
+    const list = rows.slice(0, 10).map((r, i) => {
+      const name = subjName(g, r.subject);
+      const sub = g.mode === 'rush' ? `正解 ${r.correct}` : isTap ? `発見 ${r.partial}` : `正解 ${r.correct}/${g.questionCount}`;
+      return `<div class="res-row panel ${r.rank === 1 ? 'top1' : ''}" style="--team:${esc(subjColor(g, r.subject))};animation-delay:${(rows.length - i) * 0.12}s">
+        <span class="rk">${r.rank}</span>${g.scope === 'team' ? '' : Z.avatar(P(r.subject))}<span>${esc(name)} <span class="sub">${esc(sub)}</span></span><span class="sc">+${r.coins} COIN</span></div>`;
+    }).join('') || '<div class="muted" style="font-size:30px">回答がありませんでした</div>';
+    return `<div class="results">
+      <div class="res-list"><div class="code-label" style="margin-bottom:10px">RESULT</div>${list}</div>
+      <div class="res-side">
+        <div class="big-title" style="font-size:80px">MISSION<br>CLEAR</div>
+        ${ev.length ? `<div class="panel" style="padding:24px"><div class="code-label" style="font-size:22px">EVIDENCE ACQUIRED</div>${ev.map((e) => `<div style="font-size:30px;font-weight:800;margin-top:10px"><span class="gold mono">${esc(e.id)}</span> ${esc(e.title)}</div><div class="muted" style="font-size:22px">${esc(e.detail)}</div>`).join('')}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  // ---------------------------------------------------------
+  // 証拠ファイル
+  // ---------------------------------------------------------
+  function renderEvidence(s) {
+    const ids = (s.evidenceIds && s.evidenceIds.length ? s.evidenceIds : V.evidenceIds).slice(0, 8);
+    return `<div class="evidence-grid">${ids.map((id, i) => {
+      const e = V.evidence.find((x) => x.id === id);
+      if (!e) return `<div class="ev-card locked" style="animation-delay:${i * 0.12}s"><div class="eid">${esc(id)}</div><div class="et">CLASSIFIED</div></div>`;
+      return `<div class="ev-card" style="animation-delay:${i * 0.12}s"><div class="eid">${esc(e.id)}</div><div class="et">${esc(e.title)}</div>
+        ${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<div class="ed">${esc(e.detail)}</div><div class="es">入手：${esc(e.source || '')}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  // ---------------------------------------------------------
+  // WANTED ランキング
+  // ---------------------------------------------------------
+  function renderRanking(s) {
+    const type = s.rankingType || 'individual';
+    let list = type === 'team' ? V.scores.teams : type === 'junior' ? V.scores.junior : V.scores.individual;
+    if (Number(s.topN) > 0) list = list.slice(0, Number(s.topN));
+    const n = list.length;
+    const revealed = (i) => !s.stepReveal || i >= n - V.rankReveal;
+    const justNow = (i) => s.stepReveal && i === n - V.rankReveal;
+    const head = `<div class="wanted-head"><h2>${type === 'team' ? 'UNIT RANKING' : 'WANTED'}</h2><span class="badge gold">${esc(s.label || s.title)}</span>
+      ${type !== 'team' ? `<span class="muted mono" style="font-size:22px">1 COIN = ${Z.fmtBounty(1, V.meta.wantedRate, V.meta.wantedUnit)}</span>` : ''}</div>`;
+    if (type === 'team') {
+      const max = Math.max(1, ...list.map((r) => r.score));
+      return `<div class="wanted-wrap">${head}<div class="team-rank">${list.map((r, i) => {
+        const t = T(r.tid) || {};
+        const show = revealed(i);
+        const h = show ? 120 + (r.score / max) * 480 : 120;
+        return `<div class="team-col ${show ? '' : 'hidden-t'}" style="--team:${esc(t.color)};order:${i === 0 ? 2 : i === 1 ? 1 : 3}">
+          <div class="trk">${show ? r.rank + '位' : '?'}</div><div class="tu">${esc(t.unit || '')}</div><div class="tn">${esc(t.name)}</div>
+          <div class="bar" style="height:${h}px">${show ? esc(r.score) : ''}</div></div>`;
+      }).join('')}</div><div class="muted" style="text-align:center;font-size:20px">${V.meta.teamScoreMode === 'sum' ? 'メンバー個人COINの合計' : 'メンバー個人COINの平均'}＋チーム獲得COIN</div></div>`;
+    }
+    const cols = n <= 3 ? 3 : n <= 5 ? n : n <= 8 ? 4 : n <= 12 ? 6 : 8;
+    const rows = Math.ceil(n / cols) || 1;
+    const pw = Math.min(360, (1760 - (cols - 1) * 22) / cols, ((800 - (rows - 1) * 22) / rows) * 0.62);
+    const fs = (k) => Math.round(pw * k);
+    const posters = list.map((r, i) => {
+      const p = P(r.pid) || {};
+      const show = revealed(i);
+      if (!show) return `<div class="poster hidden-p" style="width:${pw}px"><div class="rk">${r.rank}</div><div class="w" style="font-size:${fs(0.15)}px">WANTED</div><div class="pic">?</div><div class="nm" style="font-size:${fs(0.09)}px">？？？</div></div>`;
+      return `<div class="poster ${r.rank === 1 ? 'r1' : ''} ${justNow(i) ? 'flip' : ''}" style="width:${pw}px">
+        <div class="rk">${r.rank}</div>
+        <div class="w" style="font-size:${fs(0.15)}px">WANTED</div>
+        <div class="pic">${p.photo ? `<div class="avatar photo" style="background-image:url('${esc(p.photo)}')"></div>` : `<span class="avatar ${p.avatar ? 'emoji' : 'initial'}" style="font-size:${fs(p.avatar ? 0.3 : 0.26)}px">${esc(p.avatar || Z.initial(p))}</span>`}</div>
+        <div class="nm" style="font-size:${fs(0.1)}px">${esc(p.name)}</div>
+        <div class="bounty" style="font-size:${fs(0.085)}px">${s.hideValues ? '???' : esc(Z.fmtBounty(r.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
+        <div class="coins" style="font-size:${fs(0.05)}px">${s.hideValues ? '' : r.coins + ' COIN'} ・ ${esc(p.agentId || '')}</div>
+      </div>`;
+    });
+    return `<div class="wanted-wrap">${head}<div class="wanted-grid" style="grid-template-columns:repeat(${cols}, ${pw}px)">${posters.join('')}</div></div>`;
+  }
+
+  // ---------------------------------------------------------
+  // 表彰
+  // ---------------------------------------------------------
+  function renderAwards(s) {
+    const ind = V.scores.individual;
+    const top = [ind[1], ind[0], ind[2]];
+    const cls = ['p2', 'p1', 'p3'];
+    const pod = top.map((r, i) => {
+      if (!r) return '<div class="pod"></div>';
+      const p = P(r.pid) || {};
+      return `<div class="pod ${cls[i]}" style="animation-delay:${[0.6, 1.2, 0][i]}s">${Z.avatar(p)}<div class="nm">${esc(p.name)}</div>
+        <div class="gold mono" style="font-size:26px">${r.coins} COIN ・ ${esc(Z.fmtBounty(r.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
+        <div class="block">${r.rank}</div></div>`;
+    }).join('');
+    const team = V.scores.teams[0] ? T(V.scores.teams[0].tid) : null;
+    const jr = V.scores.junior[0] ? P(V.scores.junior[0].pid) : null;
+    const cards = [];
+    if (team) cards.push(`<div class="award-card panel" style="border-color:${esc(team.color)}"><div class="al">BEST UNIT</div><div class="an">${esc(team.name)}</div></div>`);
+    if (jr) cards.push(`<div class="award-card panel"><div class="al">JUNIOR AGENT AWARD</div><div class="an">${esc(jr.name)}</div></div>`);
+    for (const a of s.specialAwards || []) cards.push(`<div class="award-card panel"><div class="al">SPECIAL</div><div class="an">${esc(a)}</div></div>`);
+    return `<div class="awards"><div class="center-col" style="height:auto"><div class="code-label">AWARD CEREMONY</div></div>
+      <div class="podium">${pod}</div><div class="award-row">${cards.join('')}</div></div>`;
+  }
+
+  // ---------------------------------------------------------
+  // エンディング
+  // ---------------------------------------------------------
+  function renderEnding(s) {
+    if (videoVisible) return '';
+    const byTeam = V.teams.map((t) => `<h4>${esc(t.unit || 'UNIT')} ／ ${esc(t.name)}</h4>${V.participants.filter((p) => p.teamId === t.id).map((p) => `<p>${esc(p.name)}</p>`).join('')}`).join('');
+    const cast = V.characters.map((c) => `<p>${esc(c.name)} <span class="muted" style="font-size:28px">${esc(c.role || '')}</span></p>`).join('');
+    return `<div class="credits"><div class="credits-inner">
+      <h2>${esc(V.design.logoText || 'LIVANT')}</h2>
+      <p class="muted">${esc(V.meta.eventName || '')}</p>
+      <h4>CAST</h4>${cast}
+      <h4>AGENTS</h4>${byTeam}
+      <h4>SYSTEM</h4><p>ZERO SYSTEM</p>
+      <div class="final">${esc(s.message || 'THANK YOU')}</div>
+    </div></div>`;
+  }
+
+  // ---------------------------------------------------------
+  // ナビゲーター
+  // ---------------------------------------------------------
+  function renderNavigator() {
+    const s = V.scene;
+    const el = $('#navigator');
+    let ch = null;
+    let text = '';
+    if (s && ['lobby', 'vs'].includes(s.type) && s.navigator) { ch = C(s.characterId); text = s.navigator; }
+    if (s && s.type === 'game' && V.game && V.game.phase === 'intro' && V.game.navigator && V.game.navigator.text && !videoVisible) {
+      ch = C(V.game.navigator.characterId); text = V.game.navigator.text;
+    }
+    const html = text ? `${Z.character(ch)}<div class="bubble"><b>${esc(ch ? ch.name : 'SYSTEM')}</b>${esc(text)}</div>` : '';
+    setHTML(el, html);
+    el.classList.toggle('hidden', !text);
+  }
+
+  // ---------------------------------------------------------
+  // 演出（効果音・参戦・証拠・通知）
+  // ---------------------------------------------------------
+  function handleFx() {
+    const list = V.fxList || [];
+    for (const f of list) {
+      if (f.id <= lastFxId) continue;
+      lastFxId = f.id;
+      if (preview && f.type === 'sfx') continue;
+      switch (f.type) {
+        case 'sfx': if (unlocked) Z.playSfx(f.data.name, f.data.file); break;
+        case 'entry': if (bigEntryOk()) { entryQueue.push(f.data.pid); runEntry(); } else miniEntry(f.data.pid); break;
+        case 'replayEntries': entryQueue.push(...(f.data.order || [])); runEntry(); break;
+        case 'evidence': showEvidenceFlash(f.data.ids || []); break;
+        case 'notice': showNotice(); break;
+        case 'submit': if (unlocked && !preview) Z.playSfx('notice'); break;
+        default: break;
+      }
+    }
+  }
+
+  // 全画面の「参戦！」演出はロビー・部隊紹介でのみ。ゲーム中や映像中の途中参加は右下に小さく出す
+  function bigEntryOk() {
+    const t = V && V.scene ? V.scene.type : '';
+    return t === 'lobby' || t === 'vs' || !t;
+  }
+  function miniEntry(pid) {
+    const p = P(pid);
+    if (!p) return;
+    const t = T(p.teamId) || {};
+    let box = $('#entryMini');
+    if (!box) { box = document.createElement('div'); box.id = 'entryMini'; $('#stage').appendChild(box); }
+    const el = document.createElement('div');
+    el.className = 'entry-mini';
+    el.style.setProperty('--team', t.color || '#c9a45c');
+    el.innerHTML = `${Z.avatar(p)}<span><b>${esc(p.name)}</b> 参戦</span>`;
+    box.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 3200);
+    setTimeout(() => el.remove(), 3800);
+  }
+
+  function runEntry() {
+    if (entryBusy) return;
+    const pid = entryQueue.shift();
+    if (!pid) return;
+    const p = P(pid);
+    if (!p) return runEntry();
+    entryBusy = true;
+    const t = T(p.teamId) || {};
+    const el = $('#entry');
+    el.innerHTML = `<div class="entry-band" style="--team:${esc(t.color || '#c9a45c')}"></div>
+      <div class="entry-content">${Z.avatar(p)}<div class="entry-text">
+        <div class="e-agent">AGENT ${esc(p.agentId || '')}</div><div class="e-name">${esc(p.name)}</div>
+        <div class="e-team">${esc(t.unit || '')} ／ ${esc(t.name || '')}</div><div class="e-join">参戦！</div></div></div>`;
+    el.classList.remove('hidden');
+    if (unlocked && !preview) Z.playSfx('entry');
+    const dur = entryQueue.length > 3 ? 1600 : 2600;
+    setTimeout(() => {
+      el.classList.add('hidden');
+      entryBusy = false;
+      setTimeout(runEntry, 150);
+    }, dur);
+  }
+
+  function showEvidenceFlash(ids) {
+    const items = ids.map((id) => V.evidence.find((e) => e.id === id)).filter(Boolean);
+    if (!items.length) return;
+    const el = $('#flash');
+    el.className = 'panel';
+    el.innerHTML = `<div class="fl-head">EVIDENCE ACQUIRED</div><div class="fl-body">${items.map((e) => `<span class="gold mono">${esc(e.id)}</span> ${esc(e.title)}`).join('<br>')}</div>`;
+    if (unlocked && !preview) Z.playSfx('evidence');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.add('hidden'), 4500);
+  }
+
+  function showNotice() {
+    const n = V.notice;
+    if (!n) return;
+    const el = $('#notice');
+    const ch = C(n.characterId);
+    el.className = 'panel';
+    el.innerHTML = `${ch ? Z.character(ch) : ''}<div>${esc(n.text)}</div>`;
+    if (unlocked && !preview) Z.playSfx('notice');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => el.classList.add('hidden'), 9000);
+  }
+
+  // ---------------------------------------------------------
+  // 動画・BGM
+  // ---------------------------------------------------------
+  function setVideoVisible(on) {
+    if (videoVisible === on) return;
+    videoVisible = on;
+    $('#videoLayer').classList.toggle('hidden', !on);
+    syncBgm();
+    render();
+  }
+
+  function handleMedia(first = false) {
+    const s = V.scene;
+    const vs = V.video || {};
+    const url = s && s.videoUrl;
+    if (!url) {
+      if (videoVisible) { video.pause(); setVideoVisible(false); }
+    } else if (vs.cmdId !== lastVideoCmd) {
+      lastVideoCmd = vs.cmdId;
+      const abs = new URL(url, location.href).href;
+      if (['play', 'restart'].includes(vs.cmd) || (first && vs.state === 'playing')) {
+        if (video.src !== abs) video.src = url;
+        video.currentTime = 0;
+        if (first && vs.state === 'playing') {
+          const elapsed = (Z.now() - V.sceneStartedAt) / 1000;
+          video.addEventListener('loadedmetadata', () => { if (elapsed < video.duration - 1) video.currentTime = elapsed; }, { once: true });
+        }
+        setVideoVisible(true);
+        video.play().catch(() => {});
+        video._cmdId = vs.cmdId;
+      } else if (vs.cmd === 'pause') {
+        video.pause();
+      } else if (vs.cmd === 'resume') {
+        setVideoVisible(true);
+        video.play().catch(() => {});
+      } else if (vs.cmd === 'stop') {
+        video.pause();
+        setVideoVisible(false);
+      }
+    }
+    // BGM
+    const b = V.bgm || {};
+    if (b.cmdId !== lastBgmCmd) {
+      lastBgmCmd = b.cmdId;
+      if (b.url) {
+        const abs = new URL(b.url, location.href).href;
+        if (bgm.src !== abs) { bgm.src = b.url; bgm.currentTime = 0; }
+      } else {
+        bgm.pause();
+        bgm.removeAttribute('src');
+      }
+    }
+    bgm.volume = Math.max(0, Math.min(1, b.volume == null ? 0.7 : b.volume));
+    syncBgm();
+  }
+
+  function syncBgm() {
+    const b = V && V.bgm;
+    const shouldPlay = unlocked && b && b.url && !videoVisible && !V.paused;
+    if (shouldPlay && bgm.paused && bgm.src) bgm.play().catch(() => {});
+    if (!shouldPlay && !bgm.paused) bgm.pause();
+  }
+
+  video.addEventListener('ended', () => {
+    setVideoVisible(false);
+    if (!preview) socket.emit('screen:videoEnded', { cmdId: V.video.cmdId });
+  });
+
+  // ---------------------------------------------------------
+  // タイマー・カウントダウン（毎フレーム）
+  // ---------------------------------------------------------
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!V) return;
+    const ts = Z.timerState(V.timer);
+    const timer = $('#timer');
+    const cd = $('#countdown');
+    if (!ts) {
+      timer.classList.add('hidden');
+      cd.classList.add('hidden');
+      lastCount = null;
+      return;
+    }
+    timer.classList.remove('hidden');
+    const frac = ts.total ? ts.remaining / ts.total : 0;
+    timer.querySelector('.tr-fg').style.strokeDashoffset = String(326.7 * (1 - frac));
+    timer.querySelector('.t-num').textContent = Z.fmtTime(ts.remaining);
+    timer.classList.toggle('danger', ts.remaining <= 10);
+    timer.classList.toggle('warn', ts.remaining > 10 && frac < 0.3);
+    const sec = Math.ceil(ts.remaining);
+    if (!ts.paused && ts.countdown <= 0 && sec <= 5 && sec > 0 && sec !== lastTickSec) {
+      lastTickSec = sec;
+      if (unlocked && !preview) Z.playSfx('tick');
+    }
+    // 3-2-1 カウントダウン
+    if (ts.countdown > 0) {
+      const n = Math.ceil(ts.countdown);
+      if (n !== lastCount) {
+        lastCount = n;
+        cd.classList.remove('hidden');
+        cd.innerHTML = `<span>${n}</span>`;
+        if (unlocked && !preview) Z.playSfx('tick');
+      }
+    } else if (lastCount !== null && lastCount !== 'go') {
+      lastCount = 'go';
+      cd.innerHTML = '<span>GO!</span>';
+      setTimeout(() => { if (lastCount === 'go') cd.classList.add('hidden'); }, 700);
+    } else if (lastCount === null) {
+      cd.classList.add('hidden');
+    }
+  }
+  requestAnimationFrame(tick);
+})();

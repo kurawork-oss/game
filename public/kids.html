@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LIVANT 子供カード（運営）</title>
+<link rel="stylesheet" href="/css/base.css">
+<style>
+  body { min-height: 100vh; display: flex; flex-direction: column; background: #0a1322; }
+  header { padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; gap: 16px; text-align: center; }
+  .card { width: min(92vw, 720px); border-radius: 28px; padding: 40px 24px; background: linear-gradient(160deg, #fff7dc, #ffe29a); color: #3b2a12; border: 10px solid var(--gold); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .card .lbl { font-weight: 900; letter-spacing: .2em; color: #a2760e; }
+  .card .txt { font-size: clamp(44px, 12vw, 110px); font-weight: 900; line-height: 1.15; margin: 18px 0; }
+  .card img { max-width: 100%; max-height: 40vh; border-radius: 16px; }
+  .card .hint { font-size: 22px; font-weight: 900; color: #b3261e; }
+  .card.upcoming { background: linear-gradient(160deg, #e7ecf5, #c9d3e3); border-color: #7f8aa0; }
+  .msg { font-size: 22px; color: var(--muted); line-height: 1.6; }
+  .hide-btn { padding: 14px 28px; font-size: 18px; border-radius: 14px; border: 0; background: rgba(255,255,255,.12); color: var(--text); font-weight: 800; }
+  .covered .card { filter: blur(40px); }
+  form { display: flex; flex-direction: column; gap: 12px; width: min(90vw, 360px); }
+  input { font-size: 20px; padding: 14px; border-radius: 12px; border: 2px solid var(--line); background: #0b1628; color: var(--text); }
+  button.go { font-size: 20px; padding: 14px; border-radius: 12px; border: 0; background: var(--gold); font-weight: 900; }
+</style>
+</head>
+<body>
+<header><span>LIVANT ・ 子供カード（大人は見ないで！）</span><span id="st"></span></header>
+<main id="main"></main>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/common.js"></script>
+<script>
+(function () {
+  const { esc, $ } = Z;
+  let pw = localStorage.getItem('livant_admin_pw') || '';
+  let covered = false;
+  let K = null;
+  function login(msg) {
+    $('#main').innerHTML = `<form id="f"><div class="msg">${esc(msg || '運営パスワードを入力')}</div><input type="password" id="pw" autocomplete="current-password"><button class="go">開く</button></form>`;
+    $('#f').onsubmit = (e) => { e.preventDefault(); pw = $('#pw').value; localStorage.setItem('livant_admin_pw', pw); start(); };
+  }
+  function render() {
+    if (!K) return;
+    $('#st').textContent = K.game ? `${K.game.code} ${K.game.title}` : '';
+    const card = K.current || null;
+    const up = K.upcoming || null;
+    let html = '';
+    if (card) {
+      html = `<div class="card"><div class="lbl">🤫 ひみつ兵器</div>${card.imageUrl ? `<img src="${esc(card.imageUrl)}" alt="">` : ''}<div class="txt">${esc(card.text || '')}</div><div class="hint">${esc(card.hint || 'ジェスチャーで伝えよう！')}</div></div>`;
+    } else if (up) {
+      html = `<div class="msg">次のラウンドのカード（ラウンド開始前に子供にだけ見せる）</div><div class="card upcoming"><div class="lbl">NEXT</div>${up.imageUrl ? `<img src="${esc(up.imageUrl)}" alt="">` : ''}<div class="txt">${esc(up.text || '')}</div><div class="hint">${esc(up.hint || '')}</div></div>`;
+    } else {
+      html = `<div class="msg">いまは表示するカードがありません。<br>秘密兵器ジェスチャーのゲーム中に自動で表示されます。</div>`;
+    }
+    html += `<button class="hide-btn" id="cov">${covered ? '👀 カードを表示' : '🙈 カードを隠す'}</button>`;
+    document.body.classList.toggle('covered', covered);
+    $('#main').innerHTML = html;
+    $('#cov').onclick = () => { covered = !covered; render(); };
+  }
+  function start() {
+    const s = Z.connect({ role: 'kids', password: pw });
+    s.on('auth_error', (m) => { s.close(); login(m); });
+    s.on('kids', (k) => { K = k; render(); });
+  }
+  if (!pw) login(); else start();
+})();
+</script>
+</body>
+</html>

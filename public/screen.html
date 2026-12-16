@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIVANT — 会場画面</title>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/screen.css">
+</head>
+<body class="screen">
+<div id="stage">
+  <div class="bg-layer"></div>
+  <div class="bg-grid"></div>
+  <header id="hud">
+    <div class="hud-left"><span class="hud-logo" id="hudLogo">LIVANT</span><span class="hud-code" id="hudCode"></span></div>
+    <div class="hud-title" id="hudTitle"></div>
+    <div class="hud-right"><div id="timer" class="timer hidden"><svg viewBox="0 0 120 120"><circle class="tr-bg" cx="60" cy="60" r="52"/><circle class="tr-fg" cx="60" cy="60" r="52"/></svg><span class="t-num">0:00</span></div></div>
+  </header>
+  <main id="main"></main>
+  <div id="navigator" class="hidden"></div>
+  <div id="videoLayer" class="hidden"><video id="video" playsinline preload="auto"></video></div>
+  <div id="countdown" class="hidden"></div>
+  <div id="entry" class="hidden"></div>
+  <div id="flash" class="hidden"></div>
+  <div id="notice" class="hidden"></div>
+  <div id="paused" class="hidden"><div>PAUSED</div><small>一時停止中</small></div>
+  <div id="missingBadge" class="hidden"></div>
+</div>
+<audio id="bgm" loop preload="auto"></audio>
+<div id="unlock">
+  <div class="unlock-box">
+    <div class="unlock-logo">LIVANT</div>
+    <div>会場スクリーン</div>
+    <button id="unlockBtn">▶ クリックして開始（音声ON）</button>
+    <small>F11 キー（Mac は ⌃⌘F）で全画面表示にしてください</small>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/screen.js"></script>
+</body>
+</html>
