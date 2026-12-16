@@ -17,7 +17,8 @@
   const saveTimers = {};
   let lastTabRender = 0;
 
-  const TYPE_LABEL = { lobby: 'ログイン待機', story: 'ストーリー', vs: 'VS演出', game: 'ゲーム', evidence: '証拠ファイル', ranking: 'ランキング', awards: '表彰', ending: 'エンディング' };
+  const TYPE_LABEL = { lobby: 'ログイン待機', story: 'ストーリー', vs: 'VS演出', game: 'ゲーム', evidence: '証拠ファイル', ranking: 'ランキング', awards: '表彰', break: '休憩・幕間', ending: 'エンディング' };
+  const S = Z.sched;
   const MODE_LABEL = { host: '1問ずつ（運営が進行）', sheet: 'まとめて回答（全問表示・提出）', rush: 'スピード回答（個人が連続回答）' };
   const QTYPE_LABEL = { choice: '選択式（4択・10択など）', tap: '画像タップ（間違い探し）', text: '文字入力' };
 
@@ -41,8 +42,8 @@
   const team = (id) => C.teams.find((t) => t.id === id);
   const subjName = (g, sid) => (g && g.scope === 'team' ? (team(sid) || {}).name : (person(sid) || {}).name) || sid;
   const fmtMS = (sec) => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
-  const startMinutes = () => { const [h, m] = String(C.meta.startTime || '18:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
-  const clockAt = (secFromStart) => { const t = startMinutes() * 60 + secFromStart; const h = Math.floor(t / 3600) % 24; const m = Math.floor((t % 3600) / 60); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
+  // 時間管理：予定時刻・押し／巻き・終了見込み（public/js/schedule.js）
+  const timeStatus = () => S.status({ meta: C.meta, scenes: C.scenes, live: A.live, now: Z.now() });
   const isEditing = () => { const a = document.activeElement; return a && $('#panel').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'button'; };
 
   function setSafe(el, html) {
@@ -97,8 +98,10 @@
       if (!C) C = clone(d.content);
       else for (const k of Object.keys(d.content)) if (!saveTimers[k]) C[k] = clone(d.content[k]);
       MEDIA = d.media || [];
+      STORAGE = d.storage || null;
       INFO = d.info || {};
       updateDatalists();
+      if (picker) refreshPicker();
       $('#loginBox').classList.add('hidden');
       $('#shell').classList.remove('hidden');
       if (isEditing()) needRender = true; else renderTab();
@@ -142,6 +145,7 @@
       missions: missionsHTML, story: storyHTML, media: mediaHTML, settings: settingsHTML,
     }[tab] || liveHTML;
     panel.innerHTML = html();
+    enhanceMediaInputs(panel);
     if (tab === 'live') { fitPreview(); renderLive(); }
     window.scrollTo(0, y);
   }
@@ -161,7 +165,7 @@
       case 'check': return `<label class="chk ${o.cls || ''}"><input type="checkbox" data-bind="${path}" data-type="bool" ${v ? 'checked' : ''}${rr}> ${esc(label)}</label>`;
       case 'select': input = `<select data-bind="${path}" data-type="${o.num ? 'number' : o.nullnum ? 'nullnum' : ''}"${rr}>${o.options.map(([val, lab]) => `<option value="${esc(val)}" ${String(v == null ? '' : v) === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`; break;
       case 'color': input = `<input type="color" data-bind="${path}" value="${esc(v || '#000000')}">`; break;
-      case 'media': input = `<input data-bind="${path}" value="${esc(v || '')}" list="dl-${o.kind || 'video'}" placeholder="${esc(o.ph || 'ファイル名（映像・BGMタブでアップロード）')}">`; break;
+      case 'media': input = `<input data-bind="${path}" value="${esc(v || '')}" list="dl-${o.kind || 'video'}" placeholder="${esc(o.ph || 'ファイル名（「選ぶ」でライブラリから）')}">`; break;
       case 'ids': return `<div class="f ${o.cls || ''}"><span>${esc(label)}</span><div class="checks">${o.options.map(([id, lab]) => `<label class="chk"><input type="checkbox" data-bind-arr="${path}" value="${esc(id)}" ${(v || []).includes(id) ? 'checked' : ''}> ${esc(lab)}</label>`).join('') || '<span class="muted">（候補なし）</span>'}</div></div>`;
       default: input = `<input data-bind="${path}" ${o.dtype ? `data-type="${o.dtype}"` : ''} value="${esc(v == null ? '' : Array.isArray(v) ? v.join(',') : v)}" placeholder="${esc(o.ph || '')}"${rr}>`;
     }
@@ -209,6 +213,7 @@
     scene_ranking: () => ({ id: rid('s'), type: 'ranking', code: 'WANTED', title: 'ランキング', duration: 60, bgm: '', rankingType: 'individual', topN: 0, stepReveal: true, hideValues: false, label: '' }),
     scene_awards: () => ({ id: rid('s'), type: 'awards', code: '表彰', title: '表彰', duration: 120, bgm: '', specialAwards: [] }),
     scene_ending: () => ({ id: rid('s'), type: 'ending', code: 'S-11', title: 'エンディング', duration: 180, video: '', bgm: '', message: 'THANK YOU' }),
+    scene_break: () => ({ id: rid('s'), type: 'break', code: 'BREAK', title: '休憩', duration: 600, bgm: '', characterId: '', message: 'まもなく再開します', showClock: true }),
     q_choice: () => ({ id: rid('q'), type: 'choice', prompt: '新しい問題', options: [{ text: '選択肢A' }, { text: '選択肢B' }, { text: '選択肢C' }, { text: '選択肢D' }], answer: 0, points: 0, time: 0, image: '', explanation: '', kidCard: null }),
     q_choice10: () => ({ id: rid('q'), type: 'choice', prompt: '新しい問題（10択）', options: Array.from({ length: 10 }, (_, i) => ({ text: '選択肢' + (i + 1) })), answer: 0, points: 0, time: 0, image: '', explanation: '', kidCard: { text: '', hint: 'ジェスチャーで伝えよう！', image: '' } }),
     q_tap: () => ({ id: rid('q'), type: 'tap', prompt: '違うところをタップ！', image: '', image2: '', aspect: 0.75, spots: [], maxTaps: 8, points: 10, time: 0, explanation: '', options: [], answer: null }),
@@ -281,7 +286,7 @@
       <section><div class="box gold now" id="lv-control"></div><div id="lv-game"></div></section>
       <aside class="side">
         <div class="box"><div class="preview" id="pv"><iframe src="/screen?preview=1" tabindex="-1" title="会場画面プレビュー"></iframe></div><div id="lv-status" style="margin-top:10px"></div></div>
-        <div id="lv-tools">${toolsHTML()}</div>
+        <div id="lv-tools"><div id="lv-cue">${A ? cueBox() : ''}</div>${toolsHTML()}</div>
       </aside></div>`;
   }
   function fitPreview() {
@@ -298,20 +303,32 @@
     setSafe($('#lv-control'), controlHTML());
     setSafe($('#lv-game'), gameDetailHTML());
     setSafe($('#lv-status'), statusHTML());
+    const cb = $('#lv-cue');
+    if (cb) setSafe(cb, cueBox());
   }
 
+  // 左の進行表：済み＝実際の開始時刻、これから＝見込み時刻（予定から2分以上ずれたら色付き）
   function scenesListHTML() {
     const L = A.live;
-    let acc = 0;
-    return `<div class="muted" style="font-size:11px;padding:4px 8px">TIMELINE（クリックでジャンプ）</div>` + C.scenes.map((s, i) => {
-      const at = acc;
-      acc += Number(s.duration) || 0;
+    const x = timeStatus();
+    return `<div class="muted" style="font-size:11px;padding:4px 8px">TIMELINE（クリックでジャンプ）${L.scheduleBase ? ' <span class="tag gold">リハ基準</span>' : ''}</div>` + C.scenes.map((s, i) => {
+      const r = x.rows[i];
       const log = L.sceneLog[s.id];
       const done = log && log.endedAt && i !== L.sceneIndex;
       const m = A.sceneMedia[i] || {};
       const warn = m.video === false ? ' <span title="動画未配置（字幕カードで代替）">🎞️⚠</span>' : '';
-      return `<div class="scene-item ${i === L.sceneIndex ? 'cur' : ''} ${done ? 'done' : ''}" data-goto="${i}">
-        <span class="i">${i + 1}</span><span class="tt">${esc(s.title)}${warn}</span><span class="tm">${clockAt(at)}</span></div>`;
+      let tm = S.hm(r.plannedAt);
+      let tip = `予定 ${S.hm(r.plannedAt)}`;
+      let cls = '';
+      const at = i < x.idx ? (done ? r.actualStart : null) : i === x.idx ? x.cur.start : r.projectedAt;
+      if (at) {
+        const diff = (at - r.plannedAt) / 1000;
+        tm = S.hm(at);
+        tip += i < x.idx ? ` ／ 実際 ${S.hm(at)}` : i === x.idx ? ` ／ 開始 ${S.hm(at)}` : ` ／ 見込み ${S.hm(at)}`;
+        if (diff >= 120) cls = 'late'; else if (diff <= -120) cls = 'early';
+      }
+      return `<div class="scene-item ${i === L.sceneIndex ? 'cur' : ''} ${done ? 'done' : ''}" data-goto="${i}" title="${esc(tip)}">
+        <span class="i">${i + 1}</span><span class="tt">${r.fixed ? '📌' : ''}${esc(s.title)}${warn}</span><span class="tm ${cls}">${tm}</span></div>`;
     }).join('');
   }
 
@@ -325,7 +342,8 @@
     parts.push(`<div class="code">${esc(s.code || '')} ・ ${esc(TYPE_LABEL[s.type] || s.type)} ・ ${L.sceneIndex + 1}/${C.scenes.length}</div>
       <h2>${esc(g ? `${g.code} ${g.title}` : s.title)}</h2>
       <span class="phase">${esc(A.phaseLabel)}</span>${L.paused ? ' <span class="tag ng">一時停止中</span>' : ''}
-      <div class="clocks"><span data-clock="scene" data-planned="${Number(s.duration) || 0}">シーン経過 <b>-</b> / 予定 ${fmtMS(s.duration || 0)}</span>
+      <div class="clocks"><span data-clock="now">現在 <b>-</b></span><span data-clock="scene">シーン <b>-</b> ／ 予定尺 ${fmtMS(s.duration || 0)}</span>
+        <span data-clock="delay">予定との差 <b>-</b></span><span data-clock="end">終了見込み <b>-</b></span>
         <span data-clock="event">イベント経過 <b>-</b></span><span data-timer>タイマー <b>-</b></span></div>
       <button class="big-next" data-live="next" ${na ? '' : 'disabled'}>▶ ${esc(na ? na.label : '最後のシーンです')}</button>`);
     const grp = (label, html) => `<div class="ctrl-group"><span class="lbl">${label}</span>${html}</div>`;
@@ -358,7 +376,7 @@
     const vfile = g && L.phase === 'intro' && g.introVideo ? g.introVideo : s.video;
     if (vfile) {
       const ok = MEDIA.some((m) => m.file === vfile) || /^(https?:)?\//.test(vfile);
-      parts.push(grp('動画', `${ok ? '' : `<span class="tag ng" title="映像・BGMタブでアップロードすると自動で再生されます">${esc(vfile)} 未配置</span>`}
+      parts.push(grp('動画', `${ok ? '' : `<span class="tag ng" title="映像・画像タブでアップロードすると自動で再生されます">${esc(vfile)} 未配置</span>`}
         <button class="btn" data-live="video" data-cmd="restart" ${ok ? '' : 'disabled'}>⏮ 最初から再生</button><button class="btn" data-live="video" data-cmd="pause" ${ok ? '' : 'disabled'}>⏸</button>
         <button class="btn" data-live="video" data-cmd="resume" ${ok ? '' : 'disabled'}>▶</button><button class="btn" data-live="video" data-cmd="stop" ${ok ? '' : 'disabled'}>■ 停止</button>
         <span class="tag">${esc(L.video.state || '')}</span>`));
@@ -471,6 +489,21 @@
         <button class="btn" data-live="bgmPlay">再生</button><button class="btn red" data-live="bgmStop">停止</button></div>
         <label class="f" style="margin-top:8px"><span>音量</span><input type="range" id="bgm-vol" min="0" max="1" step="0.05" value="${A ? A.live.bgm.volume : 0.7}"></label></div>`;
   }
+  // 進行タイマー（司会・スタッフのスマホ）へのカンペ
+  const CUE_PRESETS = ['あと1分', 'あと30秒', '巻いてください', '引っ張ってください', 'そのまま続けて', '次へ進みます', '一時中断'];
+  function cueBox() {
+    const cue = A && A.live.cue;
+    const base = A && A.live.scheduleBase;
+    return `<div class="box"><h2>⏱ 時間管理・カンペ <a href="/cue" target="_blank" style="font-size:12px;color:var(--accent);font-weight:400">進行タイマーを開く ↗</a></h2>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">司会・スタッフのスマホの「進行タイマー」（/cue）に大きく表示されます</div>
+        <div class="chips" style="margin-bottom:8px">${CUE_PRESETS.map((t) => `<button class="btn sm" data-live="cue" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <div class="row"><input id="cue-text" class="grow" placeholder="自由入力（例：COMMANDER の台詞の後に入場）" maxlength="200"><button class="btn primary" data-live="cueSend">送る</button></div>
+        <div class="row" style="margin-top:8px"><span class="grow muted" style="font-size:12px" data-cuenow>${cue ? `表示中：<b style="color:#ffd84a">${esc(cue.text)}</b>（${Z.clock(cue.at)}）` : '表示中のカンペはありません'}</span>
+          <button class="btn sm" data-live="cueClear" ${cue ? '' : 'disabled'}>消す</button></div>
+        <h3>予定時刻の基準</h3>
+        <div class="row"><span class="grow muted" style="font-size:12px">${base ? '<b class="gold">リハーサル基準</b>：今のシーンを定刻とみなして計算中' : `時刻表どおり（${esc(C.meta.eventDate || '当日')} ${esc(C.meta.startTime || '18:00')} 開始）`}</span>
+          ${base ? '<button class="btn sm" data-live="schedClear">時刻表どおりに戻す</button>' : '<button class="btn sm" data-live="schedNow" title="リハーサルで、予定時刻を今の進行に合わせてずらします">今のシーンを定刻にする</button>'}</div></div>`;
+  }
   function toolsHTML() {
     return notifyBox() + coinBox() + sfxBox() + bgmBox() +
       '<div class="box"><h2>✨ 演出</h2><div class="row"><button class="btn" data-live="replayEntries">参戦演出をリプレイ（ログイン順）</button></div></div>';
@@ -531,6 +564,16 @@
       case 'bgmPlay': await act('bgm', { file: $('#bgm-file').value, volume: Number($('#bgm-vol').value) }); break;
       case 'bgmStop': await act('bgm', { file: '' }); break;
       case 'replayEntries': await act('replayEntries'); break;
+      case 'cue': if ((await act('cue', { text: b.dataset.text })).ok) Z.toast('カンペを送りました', 'ok'); break;
+      case 'cueSend': {
+        const text = $('#cue-text').value.trim();
+        if (!text) return Z.toast('カンペの文字を入力してください', 'error');
+        if ((await act('cue', { text })).ok) { $('#cue-text').value = ''; Z.toast('カンペを送りました', 'ok'); }
+        break;
+      }
+      case 'cueClear': await act('cue', { text: '' }); break;
+      case 'schedNow': if (confirm('今のシーンが予定どおりに始まったとみなして、予定時刻をずらします（リハーサル用）。よろしいですか？')) await act('scheduleBase', { mode: 'now' }); break;
+      case 'schedClear': await act('scheduleBase', { mode: 'clear' }); break;
       default:
     }
   });
@@ -556,12 +599,29 @@
     if (!A || tab !== 'live') return;
     const n = Z.now();
     const L = A.live;
-    const sc = document.querySelector('[data-clock=scene]');
-    if (sc) {
-      const el = (n - L.sceneStartedAt) / 1000;
-      sc.querySelector('b').textContent = fmtMS(el);
-      sc.classList.toggle('over', Number(sc.dataset.planned) > 0 && el > Number(sc.dataset.planned));
+    const x = timeStatus();
+    const q = (k) => document.querySelector(`[data-clock=${k}]`);
+    if (q('now')) q('now').querySelector('b').textContent = S.hms(n);
+    const sc = q('scene');
+    if (sc && x.cur) {
+      const rem = x.cur.remaining / 1000;
+      sc.querySelector('b').textContent = x.preShow ? `開演まで ${S.dur(Math.ceil(x.untilStart / 1000))}` : rem >= 0 ? `残り ${S.dur(Math.ceil(rem))}` : `超過 +${S.dur(Math.floor(-rem))}`;
+      sc.classList.toggle('over', !x.preShow && rem < 0);
+      sc.classList.toggle('warn', !x.preShow && rem >= 0 && rem <= 60 && x.rows[x.idx].dur > 0);
     }
+    const dl = q('delay');
+    if (dl) {
+      const d = S.delayLabel(x.delay);
+      dl.querySelector('b').textContent = d.text;
+      dl.className = 'd-' + d.cls;
+    }
+    const en = q('end');
+    if (en) {
+      const d = S.delayLabel(x.endDelay);
+      en.querySelector('b').textContent = `${S.hm(x.projectedEnd)}（予定 ${S.hm(x.plannedEnd)}）`;
+      en.className = 'd-' + d.cls;
+    }
+    if (n - (renderLive._listAt || 0) > 2000) { renderLive._listAt = n; setSafe($('#lv-scenes'), scenesListHTML()); }
     const ec = document.querySelector('[data-clock=event] b');
     if (ec) ec.textContent = L.eventStartedAt ? fmtMS((n - L.eventStartedAt) / 1000) : '未開始';
     const tm = document.querySelector('[data-timer] b');
@@ -575,33 +635,94 @@
   // タイムライン
   // =========================================================
   function timelineHTML() {
-    let acc = 0;
-    const total = C.scenes.reduce((s, x) => s + (Number(x.duration) || 0), 0);
+    const P = S.plan(C.meta, C.scenes);
+    const x = A ? timeStatus() : null;
+    const base = x ? x.base : S.clockBase(C.meta);
     const rows = C.scenes.map((s, i) => {
-      const at = acc;
-      acc += Number(s.duration) || 0;
+      const r = P.rows[i];
       const isOpen = open.has(s.id);
       const m = A && A.sceneMedia[i];
       const media = [s.video ? `🎞 ${esc(s.video)} ${m && m.video === false ? '<span class="tag ng">未配置</span>' : '<span class="tag ok">OK</span>'}` : '', s.bgm && s.bgm !== 'none' ? `♪ ${esc(s.bgm)} ${m && m.bgm === false ? '<span class="tag ng">未配置</span>' : ''}` : s.bgm === 'none' ? '♪ 停止' : ''].filter(Boolean).join('<br>');
       const g = s.type === 'game' ? game(s.gameId) : null;
-      return `<tr class="clickable ${A && A.live.sceneIndex === i ? 'cur' : ''}" data-toggle="${esc(s.id)}"><td class="mono">${i + 1}</td><td class="mono">${clockAt(at)}</td><td class="mono">${esc(s.code || '')}</td>
+      const gapNote = r.fixed && r.gap > 0 ? `<div class="gap-warn muted">前との間 ${S.dur(r.gap)}</div>` : r.fixed && r.gap < 0 ? `<div class="gap-warn" style="color:var(--danger)">⚠ 前のシーンと ${S.dur(-r.gap)} 重複</div>` : '';
+      // 実績（本番・リハーサルで実際に始まった時刻と長さ）
+      let actual = '<span class="muted">-</span>';
+      const log = A && A.live.sceneLog[s.id];
+      if (log && log.startedAt) {
+        const diff = Math.round((log.startedAt - (base + r.start * 1000)) / 1000);
+        const len = log.endedAt ? Math.round((log.endedAt - log.startedAt) / 1000) : null;
+        const dcls = diff >= 120 ? 'late' : diff <= -120 ? 'early' : '';
+        actual = `<span class="tl-time">${Z.clock(log.startedAt)} <span class="${dcls}" style="font-size:11px">${diff >= 0 ? '+' : ''}${S.dur(diff)}</span><small>${len != null ? `${S.dur(len)}（予定比 ${len - r.dur >= 0 ? '+' : ''}${S.dur(len - r.dur)}）` : A.live.sceneIndex === i ? '進行中' : ''}</small></span>`;
+      }
+      const memo = [s.staff ? `<b>${esc(s.staff)}</b>` : '', s.note ? esc(s.note.length > 60 ? s.note.slice(0, 60) + '…' : s.note) : ''].filter(Boolean).join('<br>');
+      return `<tr class="clickable ${A && A.live.sceneIndex === i ? 'cur' : ''}" data-toggle="${esc(s.id)}"><td class="mono">${i + 1}</td>
+        <td class="tl-time">${r.fixed ? '📌' : ''}${S.hm(base + r.start * 1000)}<small>〜${S.hm(base + r.end * 1000)}</small>${gapNote}</td><td class="mono">${esc(s.code || '')}</td>
         <td><span class="tag ${s.type === 'game' ? 'gold' : 'blue'}">${esc(TYPE_LABEL[s.type] || s.type)}</span></td><td><b>${esc(s.title)}</b>${g ? `<br><span class="muted">${esc(g.code)} ${esc(g.title)}</span>` : ''}</td>
-        <td class="mono">${fmtMS(s.duration || 0)}</td><td style="font-size:12px">${media}</td><td>${opBtns('scenes', i)}</td></tr>
-        ${isOpen ? `<tr><td colspan="8" style="background:#0e1729;padding:14px">${sceneEditor(i)}</td></tr>` : ''}`;
+        <td class="mono">${fmtMS(s.duration || 0)}</td><td class="tl-note">${memo}</td><td>${actual}</td><td style="font-size:12px">${media}</td><td>${opBtns('scenes', i)}</td></tr>
+        ${isOpen ? `<tr><td colspan="10" style="background:#0e1729;padding:14px">${sceneEditor(i)}</td></tr>` : ''}`;
     }).join('');
-    return `<h1>タイムライン <small>行をクリックで編集・自動保存 ／ 開始 ${esc(C.meta.startTime || '18:00')} ・ 合計 ${fmtMS(total)}（${total > 3600 ? '<span style="color:var(--danger)">60分超過</span>' : '60分以内'}）</small></h1>
-      <div class="box"><table class="t"><tr><th>#</th><th>予定</th><th>ID</th><th>種類</th><th>タイトル</th><th>尺</th><th>映像・BGM</th><th></th></tr>${rows}</table>
+    const total = P.end;
+    return `<h1>タイムライン（進行表） <small>行をクリックで編集・自動保存</small></h1>
+      <div class="box"><div class="grid g6" style="align-items:end">${F('開催日', 'meta.eventDate', 'text', { ph: '2026-12-22', rerender: true })}${F('開始時刻', 'meta.startTime', 'text', { ph: '18:00', rerender: true })}
+        <div class="f"><span>終了予定</span><b class="mono" style="font-size:18px;color:var(--text)">${S.hm(base + total * 1000)}</b></div>
+        <div class="f"><span>合計</span><b class="mono" style="font-size:18px;color:var(--text)">${S.dur(total)}</b></div>
+        <div class="span2 row" style="justify-content:flex-end"><button class="btn" data-runsheet="print">🖨 進行表を印刷</button><button class="btn" data-runsheet="csv">📄 CSV</button></div></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">予定時刻は「開始時刻＋前のシーンまでの尺」で自動計算。📌 の付いたシーンは「固定開始時刻」で始まる予定です。本番中は「実績」に実際の開始時刻と予定との差が入ります。</p></div>
+      <div class="box"><div class="scroll" style="max-height:none"><table class="t"><tr><th>#</th><th>予定</th><th>ID</th><th>種類</th><th>タイトル</th><th>尺</th><th>担当・メモ</th><th>実績</th><th>映像・BGM</th><th></th></tr>${rows}</table></div>
       <div class="row" style="margin-top:12px"><span class="muted">シーンを追加：</span>${Object.entries(TYPE_LABEL).map(([k, l]) => `<button class="btn sm" data-op="add" data-path="scenes" data-tpl="scene_${k}">＋ ${l}</button>`).join('')}</div></div>
-      <div class="box muted" style="font-size:12px;line-height:1.7">・動画は「映像・BGM」タブでアップロードし、シーンの「動画ファイル」に同じファイル名を入れると自動で再生されます。未配置の間は字幕カード（台詞）で進行できます。<br>
-      ・BGM 欄：空欄＝前のBGMを継続 ／ none＝停止 ／ ファイル名＝そのBGMを再生（ループ）。動画再生中はBGMが自動で止まります。</div>`;
+      <div class="box muted" style="font-size:12px;line-height:1.7">・動画は「映像・画像」タブでアップロードし、シーンの「動画ファイル」で選ぶと自動で再生されます。未配置の間は字幕カード（台詞）で進行できます。<br>
+      ・BGM 欄：空欄＝前のBGMを継続 ／ none＝停止 ／ ファイル名＝そのBGMを再生（ループ）。動画再生中はBGMが自動で止まります。<br>
+      ・「担当」「進行メモ」は司会・スタッフ用の進行タイマー（/cue）に表示されます。</div>`;
   }
+
+  // 進行表の印刷・CSV
+  function runSheetRows() {
+    const P = S.plan(C.meta, C.scenes);
+    const base = S.clockBase(C.meta);
+    return C.scenes.map((s, i) => {
+      const r = P.rows[i];
+      const g = s.type === 'game' ? game(s.gameId) : null;
+      return { no: i + 1, start: S.hm(base + r.start * 1000), end: S.hm(base + r.end * 1000), fixed: r.fixed, dur: S.dur(r.dur), code: s.code || '', type: TYPE_LABEL[s.type] || s.type,
+        title: g ? ([g.code, g.title].includes(s.title) ? `${g.code} ${g.title}` : `${s.title}（${g.code} ${g.title}）`) : s.title, staff: s.staff || '', note: s.note || '', media: [s.video, s.bgm && s.bgm !== 'none' ? '♪' + s.bgm : ''].filter(Boolean).join(' / ') };
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-runsheet]');
+    if (!b) return;
+    const rows = runSheetRows();
+    if (b.dataset.runsheet === 'csv') {
+      const cell = (v) => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const lines = [['#', '開始', '終了', '固定', '尺', 'ID', '種類', '内容', '担当', '進行メモ', '映像・BGM']].concat(rows.map((r) => [r.no, r.start, r.end, r.fixed ? '固定' : '', r.dur, r.code, r.type, r.title, r.staff, r.note, r.media]));
+      const blob = new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(',')).join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `livant-runsheet-${C.meta.eventDate || 'event'}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      return;
+    }
+    const w = window.open('', '_blank');
+    w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>進行表 ${esc(C.meta.eventName || '')}</title><style>
+      body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;margin:10mm;font-size:10pt;color:#111}
+      h1{font-size:15pt;margin:0 0 2mm} .sub{color:#555;margin-bottom:4mm}
+      table{width:100%;border-collapse:collapse} th,td{border:1px solid #999;padding:1.5mm 2mm;vertical-align:top;text-align:left}
+      th{background:#eee;font-size:9pt} td.t{font-family:monospace;white-space:nowrap} td.n{white-space:pre-wrap;font-size:9pt} tr{break-inside:avoid}
+      @media print{button{display:none}}</style></head><body><button onclick="print()" style="font-size:14px;padding:6px 14px;margin-bottom:8px">印刷する</button>
+      <h1>${esc(C.meta.eventName || C.meta.title || '')} 進行表</h1><div class="sub">${esc(C.meta.eventDate || '')} ${esc(C.meta.startTime || '')} 開始 ／ 終了予定 ${rows.length ? rows[rows.length - 1].end : ''} ／ 印刷 ${new Date().toLocaleString('ja-JP')}</div>
+      <table><tr><th>#</th><th>時刻</th><th>尺</th><th>ID</th><th>種類</th><th>内容</th><th>担当</th><th>進行メモ</th><th>映像・BGM</th></tr>
+      ${rows.map((r) => `<tr><td>${r.no}</td><td class="t">${r.fixed ? '📌' : ''}${r.start}〜${r.end}</td><td class="t">${r.dur}</td><td>${esc(r.code)}</td><td>${esc(r.type)}</td><td>${esc(r.title)}</td><td>${esc(r.staff)}</td><td class="n">${esc(r.note)}</td><td style="font-size:8pt">${esc(r.media)}</td></tr>`).join('')}
+      </table></body></html>`);
+    w.document.close();
+  });
 
   function sceneEditor(i) {
     const s = C.scenes[i];
     const p = `scenes.${i}`;
     const bgmHelp = '空欄＝継続 / none＝停止 / ファイル名＝再生';
-    const common = `${F('ID（表示用コード）', p + '.code')}${F('タイトル', p + '.title')}${F('種類', p + '.type', 'select', { options: Object.entries(TYPE_LABEL), rerender: true })}${F('予定尺（秒）', p + '.duration', 'number')}
-      ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}`;
+    const common = `${F('ID（表示用コード）', p + '.code')}${F('タイトル', p + '.title')}${F('種類', p + '.type', 'select', { options: Object.entries(TYPE_LABEL), rerender: true })}${F('予定尺（秒）', p + '.duration', 'number', { help: fmtMS(s.duration || 0) })}
+      ${F('固定開始時刻（任意）', p + '.fixedStart', 'text', { ph: '例 19:00', help: '空欄＝前のシーンの直後に開始' })}${F('担当', p + '.staff', 'text', { ph: '例 司会A・音響B' })}
+      ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}<div></div>
+      ${F('進行メモ（司会・スタッフ向け。進行タイマーに表示）', p + '.note', 'textarea', { cls: 'span-all', rows: 2, ph: '例：動画終了後、司会が「それでは任務開始！」で次へ' })}`;
     let extra = '';
     switch (s.type) {
       case 'story':
@@ -631,6 +752,10 @@
         break;
       case 'ending':
         extra = `${F('動画ファイル', p + '.video', 'media', { kind: 'video' })}${F('最後のメッセージ', p + '.message', 'text', { cls: 'span2' })}`;
+        break;
+      case 'break':
+        extra = `${F('会場画面のメッセージ', p + '.message', 'text', { cls: 'span2', ph: 'まもなく再開します' })}${F('案内キャラ', p + '.characterId', 'select', { options: charOptions() })}
+          ${F('再開までのカウントダウンを表示', p + '.showClock', 'check')}`;
         break;
       default:
     }
@@ -1006,71 +1131,355 @@
   }
 
   // =========================================================
-  // 映像・BGM
+  // 映像・画像・音声（メディアライブラリ）
   // =========================================================
+  const KIND_EXT = { video: ['.mp4', '.webm', '.mov', '.m4v'], audio: ['.mp3', '.wav', '.m4a', '.ogg', '.aac'], image: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] };
+  const KIND_LABEL = { video: '動画', audio: '音声', image: '画像' };
+  const KIND_ACCEPT = { video: 'video/*,.mp4,.webm,.mov,.m4v', audio: 'audio/*,.mp3,.wav,.m4a,.ogg,.aac', image: 'image/*,.png,.jpg,.jpeg,.gif,.webp,.svg' };
+  const extOf = (f) => { const m = /\.[^.]+$/.exec(String(f || '')); return m ? m[0].toLowerCase() : ''; };
+  const kindOfFile = (f) => Object.keys(KIND_EXT).find((k) => KIND_EXT[k].includes(extOf(f))) || '';
+  const safeFileName = (n) => String(n || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/^\.+/, '');
+  const fmtSize = (b) => (b == null ? '-' : b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2) + ' GB' : b >= 1024 ** 2 ? (b / 1024 ** 2).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  let STORAGE = null;
+  let mediaFilter = 'all';
+  let picker = null; // { input, kind }
+
+  // 企画データの中でどこに使われているか（ファイル名 → 使用箇所）
+  function usageMap() {
+    const map = new Map();
+    const add = (f, label) => { if (!f || typeof f !== 'string' || f === 'none') return; if (!map.has(f)) map.set(f, []); const a = map.get(f); if (!a.includes(label)) a.push(label); };
+    C.scenes.forEach((s, i) => { add(s.video, `進行${i + 1}「${s.title}」動画`); add(s.bgm, `進行${i + 1}「${s.title}」BGM`); });
+    C.games.forEach((g) => {
+      add(g.introVideo, `${g.title} ルール説明動画`);
+      add(g.bgm, `${g.title} BGM`);
+      (g.questions || []).forEach((q, qi) => {
+        add(q.image, `${g.title} Q${qi + 1} 画像`);
+        add(q.image2, `${g.title} Q${qi + 1} 画像（後）`);
+        (q.options || []).forEach((o, oi) => add(o.image, `${g.title} Q${qi + 1} 選択肢${Z.letter(oi)}`));
+        if (q.kidCard) add(q.kidCard.image, `${g.title} Q${qi + 1} 子供カード`);
+      });
+    });
+    C.characters.forEach((c) => add(c.image, `キャラ「${c.name}」`));
+    C.evidence.forEach((e) => add(e.image, `証拠 ${e.id}`));
+    C.monsters.forEach((m) => add(m.image, `モンスター「${m.name}」`));
+    C.participants.forEach((p) => add(p.photo, `参加者「${p.name}」`));
+    add(C.design.bgImage, '背景画像');
+    (C.sfx || []).forEach((x) => add(x.file, `効果音「${x.name}」`));
+    return map;
+  }
+  // 企画データ内のファイル名を置き換えて保存（拡張子違いで差し替えたときなど）
+  function replaceRefsLocal(from, to) {
+    const keys = new Set();
+    const walk = (o, top) => {
+      if (!o || typeof o !== 'object') return;
+      for (const k of Object.keys(o)) {
+        if (typeof o[k] === 'string') { if (o[k] === from) { o[k] = to; keys.add(top || k); } } else walk(o[k], top || k);
+      }
+    };
+    walk(C, '');
+    keys.forEach((k) => saveKey(k));
+    return keys.size;
+  }
+
+  // ---- 分割アップロード（8MBずつ。通信が切れても続きから再開） ----
+  const CHUNK = 8 * 1024 * 1024;
+  const UPLOADS = [];
+  let upQueue = Promise.resolve();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const upId = (name, file) => {
+    const src = `${name}|${file.size}|${file.lastModified}`;
+    let h = 2166136261;
+    for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return 'u' + (h >>> 0).toString(36) + '_' + file.size.toString(36);
+  };
+  function uploadsHTML() {
+    return UPLOADS.map((u) => `<div class="upl ${u.state === 'error' ? 'err' : ''}"><div class="row"><span class="mono grow" style="font-size:12px">${esc(u.name)}</span>
+      <span class="muted" style="font-size:11px">${u.state === 'error' ? esc(u.error) : u.state === 'done' ? '完了' : `${fmtSize(u.sent)} / ${fmtSize(u.size)}${u.note ? ' ・ ' + esc(u.note) : ''}`}</span>
+      ${u.state === 'error' ? `<button class="btn xs" data-upretry="${esc(u.key)}">続きから再開</button><button class="btn xs" data-updismiss="${esc(u.key)}">✕</button>` : ''}</div>
+      <div class="prog"><i style="width:${u.size ? (u.sent / u.size) * 100 : 0}%"></i></div></div>`).join('');
+  }
+  function renderUploads() {
+    document.querySelectorAll('[data-uploads]').forEach((el) => { el.innerHTML = uploadsHTML(); });
+  }
+  async function uploadOne(u) {
+    const H = { 'x-admin-password': pw };
+    const status = async () => { try { return (await (await fetch(`/api/upload/status?id=${u.id}`, { headers: H })).json()).size || 0; } catch (e) { return null; } };
+    u.state = 'uploading'; u.error = ''; u.note = '';
+    let off = (await status()) || 0;
+    if (off > u.file.size) off = 0;
+    u.sent = off;
+    renderUploads();
+    let tries = 0;
+    for (;;) {
+      const end = Math.min(u.file.size, off + CHUNK);
+      let res = null;
+      let body = {};
+      try {
+        res = await fetch(`/api/upload/chunk?id=${u.id}&name=${encodeURIComponent(u.name)}&offset=${off}&total=${u.file.size}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/octet-stream' }, body: u.file.slice(off, end) });
+        body = await res.json().catch(() => ({}));
+      } catch (e) { res = null; }
+      if (res && res.ok) {
+        tries = 0; off = body.size; u.sent = off; u.note = '';
+        renderUploads();
+        if (body.done) break;
+        continue;
+      }
+      if (res && res.status === 409 && typeof body.size === 'number') { off = body.size; u.sent = off; if (body.error === 'busy') await sleep(1000); continue; }
+      if (res && [400, 401, 413, 507].includes(res.status)) throw new Error(body.error || `HTTP ${res.status}`);
+      tries += 1;
+      if (tries > 6) throw new Error('通信が不安定です（続きから再開できます）');
+      u.note = `通信エラー・再試行 ${tries}/6`;
+      renderUploads();
+      await sleep(Math.min(15000, 1000 * 2 ** tries));
+      const sz = await status();
+      if (sz != null) off = sz;
+    }
+    u.state = 'done'; u.sent = u.size;
+    renderUploads();
+    setTimeout(() => { const i = UPLOADS.indexOf(u); if (i >= 0) UPLOADS.splice(i, 1); renderUploads(); }, 2500);
+    return u.name;
+  }
+  function enqueueUpload(file, name) {
+    const u = { key: rid('up'), id: upId(name, file), file, name, size: file.size, sent: 0, state: 'waiting', error: '' };
+    UPLOADS.push(u);
+    renderUploads();
+    const p = upQueue.then(() => uploadOne(u));
+    upQueue = p.catch((e) => { u.state = 'error'; u.error = e.message; renderUploads(); Z.toast(`${u.name}：${e.message}`, 'error'); });
+    const done = p.then((n) => { Z.toast(`${n} を保存しました`, 'ok'); return n; });
+    done.catch(() => {}); // エラーは upQueue 側でトースト表示済み
+    return done;
+  }
+  document.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-upretry]');
+    if (r) {
+      const u = UPLOADS.find((x) => x.key === r.dataset.upretry);
+      if (u) { u.state = 'waiting'; const p = upQueue.then(() => uploadOne(u)); upQueue = p.catch((er) => { u.state = 'error'; u.error = er.message; renderUploads(); }); renderUploads(); }
+      return;
+    }
+    const d = e.target.closest('[data-updismiss]');
+    if (d) { const i = UPLOADS.findIndex((x) => x.key === d.dataset.updismiss); if (i >= 0) UPLOADS.splice(i, 1); renderUploads(); }
+  });
+
+  // ファイルを受け取って保存名を決め、アップロード（同名は置き換え確認、forceName で指定名に保存）
+  function handleFiles(files, { kind = '', forceName = '' } = {}) {
+    const jobs = [];
+    for (const file of Array.from(files || [])) {
+      const k = kindOfFile(file.name);
+      if (!k) { Z.toast(`${file.name}：対応していない形式です`, 'error'); continue; }
+      if (kind && k !== kind) { Z.toast(`${file.name}：${KIND_LABEL[kind]}ファイルを選んでください`, 'error'); continue; }
+      if (!file.size) { Z.toast(`${file.name}：空のファイルです`, 'error'); continue; }
+      let name = safeFileName(file.name);
+      if (forceName) {
+        const base = forceName.replace(/\.[^.]+$/, '');
+        if (extOf(forceName) === extOf(file.name)) name = forceName;
+        else {
+          name = base + extOf(file.name);
+          if (!confirm(`指定のファイル名は「${forceName}」ですが、選んだファイルは ${extOf(file.name)} です。\n「${name}」として保存し、タイムラインなどの指定も「${name}」に変更しますか？`)) continue;
+          replaceRefsLocal(forceName, name);
+        }
+      }
+      if (MEDIA.some((m) => m.file === name) && !forceName) {
+        if (!confirm(`同じ名前のファイル「${name}」があります。\nOK＝置き換える（使用箇所はそのまま新しいファイルに）\nキャンセル＝別名で保存`)) {
+          const b = name.replace(/\.[^.]+$/, '');
+          let n = 2;
+          while (MEDIA.some((m) => m.file === `${b}-${n}${extOf(name)}`)) n += 1;
+          name = `${b}-${n}${extOf(name)}`;
+        }
+      }
+      jobs.push(enqueueUpload(file, name));
+    }
+    return jobs;
+  }
+
+  function storageHTML() {
+    const st = STORAGE;
+    if (!st) return '';
+    const diskUsed = st.total && st.free != null ? st.total - st.free : null;
+    const pct = diskUsed != null ? Math.round((diskUsed / st.total) * 100) : null;
+    return `<div class="row" style="font-size:12px;gap:16px"><span>📦 保存済み <b>${st.count}</b> ファイル ・ <b>${fmtSize(st.used)}</b></span>
+      ${st.free != null ? `<span>空き容量 <b style="color:${st.free < 2 * 1024 ** 3 ? 'var(--danger)' : 'var(--text)'}">${fmtSize(st.free)}</b>${pct != null ? `（ディスク使用 ${pct}%）` : ''}</span>` : ''}
+      <span class="muted mono" title="サーバー上の保存先">${esc(st.dir)}</span></div>
+      ${pct != null ? `<div class="prog" style="margin-top:6px"><i style="width:${pct}%;background:${pct > 90 ? 'var(--danger)' : 'var(--accent)'}"></i></div>` : ''}`;
+  }
+
+  function mediaCard(m, usage, { pick = false } = {}) {
+    const src = mediaSrc(m.file);
+    const thumb = m.kind === 'image' ? `<img src="${esc(src)}" alt="" loading="lazy">`
+      : m.kind === 'video' ? `<video src="${esc(src)}#t=0.5" preload="metadata" muted playsinline></video><span class="mplay">▶</span>`
+        : '<span class="maudio">♪</span>';
+    const used = usage.get(m.file) || [];
+    return `<div class="mcard ${pick ? 'pick' : ''}" ${pick ? `data-pickfile="${esc(m.file)}"` : ''} title="${esc(m.file)}">
+      <div class="mthumb">${thumb}</div>
+      <div class="mname">${esc(m.file)}</div>
+      <div class="msub"><span class="tag">${KIND_LABEL[m.kind] || m.kind}</span> ${fmtSize(m.size)}${used.length ? ` ・ <span class="gold" title="${esc(used.join('\n'))}">使用 ${used.length}</span>` : ' ・ <span class="muted">未使用</span>'}</div>
+      ${pick ? '' : `<div class="row" style="gap:4px;margin-top:6px"><a class="btn xs" href="${esc(src)}" target="_blank">開く</a><button class="btn xs" data-mrename="${esc(m.file)}">名前変更</button><button class="btn xs red" data-delmedia="${esc(m.file)}">削除</button></div>`}
+    </div>`;
+  }
+
   function mediaHTML() {
-    const used = (f) => C.scenes.filter((s) => s.video === f || s.bgm === f).map((s) => s.title).concat(C.games.filter((g) => g.introVideo === f).map((g) => g.title));
+    const usage = usageMap();
     const required = [];
-    C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: '動画' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'BGM' }); });
-    C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: '動画' }); });
+    C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: 'video' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'audio' }); });
+    C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: 'video' }); });
     const have = new Set(MEDIA.map((m) => m.file));
-    const req = required.map((r) => `<tr><td>${r.kind}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td><td>${have.has(r.file) ? '<span class="tag ok">配置済み</span>' : '<span class="tag ng">未配置</span>'}</td></tr>`).join('');
-    const rows = MEDIA.map((m) => `<tr><td><span class="tag">${m.kind}</span></td><td class="mono">${esc(m.file)}</td><td class="mono">${(m.size / 1024 / 1024).toFixed(1)} MB</td>
-      <td>${m.kind === 'audio' ? `<audio controls preload="none" src="${mediaSrc(m.file)}" style="height:30px"></audio>` : m.kind === 'image' ? `<img src="${mediaSrc(m.file)}" style="height:40px">` : `<a href="${mediaSrc(m.file)}" target="_blank" style="color:var(--accent)">開く</a>`}</td>
-      <td style="font-size:12px">${used(m.file).map(esc).join('、')}</td><td><button class="btn xs red" data-delmedia="${esc(m.file)}">削除</button></td></tr>`).join('');
+    const missing = required.filter((r) => !have.has(r.file) && !/^(https?:)?\//.test(r.file)).length;
+    const req = required.map((r) => `<tr><td>${KIND_LABEL[r.kind]}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td>
+      <td>${have.has(r.file) ? '<span class="tag ok">配置済み</span>' : `<span class="tag ng">未配置</span> <label class="btn xs blue">この名前で保存<input type="file" hidden accept="${KIND_ACCEPT[r.kind]}" data-upfor="${esc(r.file)}"></label>`}</td></tr>`).join('');
+    const list = MEDIA.filter((m) => mediaFilter === 'all' || m.kind === mediaFilter);
+    const counts = { all: MEDIA.length, video: 0, image: 0, audio: 0 };
+    MEDIA.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
     const sfx = (C.sfx || []).map((x, i) => `<tr><td><input data-bind="sfx.${i}.name" value="${esc(x.name)}"></td><td><input data-bind="sfx.${i}.file" value="${esc(x.file)}" list="dl-audio"></td><td>${opBtns('sfx', i, { dup: false })}</td></tr>`).join('');
-    return `<h1>映像・BGM・画像 <small>動画は後から追加OK：同じファイル名でアップロードすると自動で差し替わります</small></h1>
-      <div class="box"><div class="media-drop" id="drop">ここに動画・音声・画像ファイルをドラッグ＆ドロップ<br><small>（またはクリックして選択 ・ mp4 / mp3 / wav / m4a / png / jpg / svg など）</small><input type="file" id="fileIn" multiple hidden></div><div id="upq"></div></div>
-      <div class="grid g2"><div class="box"><h2>必要なファイル（タイムライン・ゲームで指定中）</h2><div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル名</th><th>使用場所</th><th>状態</th></tr>${req}</table></div></div>
+    return `<h1>映像・画像・音声 <small>ストーリー動画・ゲーム画像・BGM をサーバーに保管（同じ名前で保存すると差し替え）</small></h1>
+      <div class="box"><div class="media-drop" id="drop">ここに動画・画像・音声ファイルをドラッグ＆ドロップ<br><small>（またはクリックして選択 ・ 動画 mp4 / webm / mov、画像 png / jpg / webp / svg、音声 mp3 / wav / m4a）<br>大きな動画も 8MB ずつ送信し、途中で切れても続きから再開します</small><input type="file" id="fileIn" multiple hidden></div>
+        <div data-uploads style="margin-top:8px">${uploadsHTML()}</div><div style="margin-top:10px" id="storageInfo">${storageHTML()}</div></div>
+      <div class="box"><div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">ライブラリ</h2>
+        ${['all', 'video', 'image', 'audio'].map((k) => `<button class="btn sm ${mediaFilter === k ? 'on' : ''}" data-mfilter="${k}">${k === 'all' ? 'すべて' : KIND_LABEL[k]}（${counts[k] || 0}）</button>`).join('')}</div>
+        <div class="mgrid">${list.map((m) => mediaCard(m, usage)).join('') || '<p class="muted">まだファイルがありません。上の枠にドラッグ＆ドロップしてください。</p>'}</div></div>
+      <div class="grid g2"><div class="box"><h2>必要なファイル（タイムライン・ゲームで指定中）${missing ? ` <span class="tag ng">未配置 ${missing}</span>` : ' <span class="tag ok">すべて配置済み</span>'}</h2>
+          <div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル名</th><th>使用場所</th><th>状態</th></tr>${req}</table></div>
+          <p class="muted" style="font-size:12px">「この名前で保存」を押すと、選んだファイルを指定のファイル名で保存します（元のファイル名は何でもOK）。</p></div>
         <div class="box"><h2>効果音ライブラリ（本番進行タブの効果音パッドに追加）</h2><table class="t"><tr><th>ボタン名</th><th>ファイル</th><th></th></tr>${sfx}</table><button class="btn sm" style="margin-top:8px" data-op="add" data-path="sfx" data-tpl="sfx">＋ 追加</button>
-          <p class="muted" style="font-size:12px">音源がなくても、スタート・正解・ファンファーレなどの基本効果音は内蔵シンセで鳴ります。</p></div></div>
-      <div class="box"><h2>アップロード済み（${MEDIA.length}）</h2><div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル</th><th>サイズ</th><th>プレビュー</th><th>使用場所</th><th></th></tr>${rows}</table></div></div>`;
+          <p class="muted" style="font-size:12px">音源がなくても、スタート・正解・ファンファーレなどの基本効果音は内蔵シンセで鳴ります。</p></div></div>`;
   }
   document.addEventListener('click', async (e) => {
     if (e.target.closest('#drop')) { $('#fileIn').click(); return; }
+    const f = e.target.closest('[data-mfilter]');
+    if (f) { mediaFilter = f.dataset.mfilter; renderTab(); return; }
     const d = e.target.closest('[data-delmedia]');
-    if (d && confirm(`${d.dataset.delmedia} を削除しますか？`)) {
+    if (d) {
+      const used = usageMap().get(d.dataset.delmedia) || [];
+      if (!confirm(`${d.dataset.delmedia} を削除しますか？${used.length ? `\n\n⚠ 次の場所で使われています：\n・${used.join('\n・')}` : ''}`)) return;
       await fetch('/api/media?name=' + encodeURIComponent(d.dataset.delmedia), { method: 'DELETE', headers: { 'x-admin-password': pw } });
       Z.toast('削除しました', 'ok');
+      return;
+    }
+    const rn = e.target.closest('[data-mrename]');
+    if (rn) {
+      const from = rn.dataset.mrename;
+      const input = prompt(`新しいファイル名（拡張子 ${extOf(from)} はそのまま）`, from.replace(/\.[^.]+$/, ''));
+      if (input == null) return;
+      const to = safeFileName(input.replace(/\.[^.]+$/, '') + extOf(from));
+      if (!to || to === from) return;
+      for (const k of Object.keys(saveTimers)) { clearTimeout(saveTimers[k]); await act('saveContent', { key: k, value: C[k] }, { quiet: true }); delete saveTimers[k]; }
+      const res = await fetch('/api/media/rename', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify({ from, to }) });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) Z.toast(`「${to}」に変更しました${body.refs ? `（使用箇所 ${body.refs} か所も更新）` : ''}`, 'ok');
+      else Z.toast(body.error || '変更できませんでした', 'error');
     }
   });
-  document.addEventListener('change', (e) => { if (e.target.id === 'fileIn') uploadFiles(e.target.files); });
-  document.addEventListener('dragover', (e) => { const d = e.target.closest('#drop'); if (d) { e.preventDefault(); d.classList.add('over'); } });
-  document.addEventListener('dragleave', (e) => { const d = e.target.closest('#drop'); if (d) d.classList.remove('over'); });
-  document.addEventListener('drop', (e) => { const d = e.target.closest('#drop'); if (d) { e.preventDefault(); d.classList.remove('over'); uploadFiles(e.dataTransfer.files); } });
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.id === 'fileIn') { handleFiles(el.files); el.value = ''; }
+    if (el.dataset && el.dataset.upfor) { handleFiles(el.files, { forceName: el.dataset.upfor }); el.value = ''; }
+  });
+  document.addEventListener('dragover', (e) => { const d = e.target.closest('#drop,#pk-drop'); if (d) { e.preventDefault(); d.classList.add('over'); } });
+  document.addEventListener('dragleave', (e) => { const d = e.target.closest('#drop,#pk-drop'); if (d) d.classList.remove('over'); });
+  document.addEventListener('drop', (e) => {
+    const d = e.target.closest('#drop,#pk-drop');
+    if (!d) return;
+    e.preventDefault();
+    d.classList.remove('over');
+    if (d.id === 'drop') handleFiles(e.dataTransfer.files);
+    else pickerUpload(e.dataTransfer.files);
+  });
 
-  function uploadFiles(files) {
-    for (const file of files) {
-      const row = document.createElement('div');
-      row.style.marginTop = '8px';
-      row.innerHTML = `<div class="mono" style="font-size:12px">${esc(file.name)}</div><div class="prog"><i></i></div>`;
-      const q = $('#upq');
-      if (q) q.appendChild(row);
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/upload?name=' + encodeURIComponent(file.name));
-      xhr.setRequestHeader('x-admin-password', pw);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) row.querySelector('i').style.width = (ev.loaded / ev.total) * 100 + '%'; };
-      xhr.onload = () => {
-        if (xhr.status === 200) { Z.toast(`${file.name} をアップロードしました`, 'ok'); row.remove(); } else { Z.toast(`${file.name}：${xhr.responseText}`, 'error'); }
-      };
-      xhr.onerror = () => Z.toast(`${file.name} の送信に失敗しました`, 'error');
-      xhr.send(file);
-    }
+  // ---- 画像・動画・音声の入力欄に「選ぶ」ボタンを付ける（ライブラリから選択・その場でアップロード） ----
+  function enhanceMediaInputs(root = $('#panel')) {
+    root.querySelectorAll('input[list^="dl-"]:not([data-mf])').forEach((input) => {
+      input.dataset.mf = '1';
+      const kind = input.getAttribute('list').slice(3);
+      const wrap = document.createElement('span');
+      wrap.className = 'media-field';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      if (kind === 'image') {
+        const th = document.createElement('span');
+        th.className = 'mf-thumb';
+        const upd = () => { const v = input.value.trim(); th.style.backgroundImage = v && kindOfFile(v) === 'image' ? `url("${mediaSrc(v)}")` : ''; th.classList.toggle('empty', !v); };
+        upd();
+        input.addEventListener('input', upd);
+        wrap.insertBefore(th, input);
+      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn xs';
+      b.textContent = '選ぶ';
+      b.title = `${KIND_LABEL[kind] || ''}をライブラリから選ぶ・アップロード`;
+      b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); openPicker(input, kind); });
+      wrap.appendChild(b);
+    });
   }
+
+  function pickerHTML() {
+    const { kind, input } = picker;
+    const q = (picker.q || '').toLowerCase();
+    const usage = usageMap();
+    const list = MEDIA.filter((m) => m.kind === kind && (!q || m.file.toLowerCase().includes(q)));
+    return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">${KIND_LABEL[kind] || ''}を選ぶ <small class="muted" style="font-weight:400;font-size:12px">現在：${esc(input.value || '（なし）')}</small></h2>
+        <input id="pk-q" placeholder="ファイル名で検索" value="${esc(picker.q || '')}" style="width:180px"><button class="btn" data-close>閉じる</button></div>
+      <div class="media-drop" id="pk-drop" style="padding:14px">ここにドラッグ＆ドロップ、または <label class="btn sm primary">⬆ アップロードして使う<input type="file" hidden accept="${KIND_ACCEPT[kind] || ''}" id="pk-file"></label>
+        <button class="btn sm" data-pickfile="">${/^scenes\.\d+\.bgm$/.test(input.dataset.bind || '') ? '空欄（前のBGMを継続）' : '使わない（空欄にする）'}</button>
+        ${/^scenes\.\d+\.bgm$/.test(input.dataset.bind || '') ? '<button class="btn sm" data-pickfile="none">BGMを止める（none）</button>' : ''}</div>
+      <div data-uploads style="margin:8px 0">${uploadsHTML()}</div>
+      <div class="mgrid" id="pk-grid">${list.map((m) => mediaCard(m, usage, { pick: true })).join('') || `<p class="muted">${KIND_LABEL[kind] || ''}ファイルがまだありません。上からアップロードしてください。</p>`}</div>`;
+  }
+  function openPicker(input, kind) {
+    picker = { input, kind, q: '' };
+    modal(pickerHTML());
+    $('#modal .mbox').classList.add('wide');
+  }
+  function refreshPicker() {
+    if (!picker || $('#modal').classList.contains('hidden')) { picker = null; return; }
+    const box = $('#modal .mbox');
+    const focusQ = document.activeElement && document.activeElement.id === 'pk-q';
+    box.innerHTML = pickerHTML();
+    if (focusQ) { const qi = $('#pk-q'); qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  }
+  function choosePicked(file) {
+    if (!picker) return;
+    const { input } = picker;
+    input.value = file;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    picker = null;
+    closeModal();
+    if (!input.dataset.rerender) setTimeout(() => { if (!isEditing()) renderTab(); }, 600);
+  }
+  async function pickerUpload(files) {
+    if (!picker) return;
+    const p = picker;
+    const jobs = handleFiles(files, { kind: p.kind });
+    if (!jobs.length) return;
+    try {
+      const name = await jobs[0];
+      if (picker === p) choosePicked(name);
+    } catch (e) { /* エラーはトースト済み */ }
+  }
+  document.addEventListener('click', (e) => {
+    const pf = e.target.closest('[data-pickfile]');
+    if (pf && picker) choosePicked(pf.dataset.pickfile);
+  });
+  document.addEventListener('input', (e) => { if (e.target.id === 'pk-q' && picker) { picker.q = e.target.value; refreshPicker(); } });
+  document.addEventListener('change', (e) => { if (e.target.id === 'pk-file') { pickerUpload(e.target.files); e.target.value = ''; } });
 
   // =========================================================
   // 設定・デザイン
   // =========================================================
   function settingsHTML() {
     return `<h1>設定・デザイン</h1>
-      <div class="grid g2"><div class="box"><h2>イベント</h2><div class="grid g2">${F('イベント名', 'meta.eventName')}${F('開始時刻（予定表示用）', 'meta.startTime', 'text', { ph: '18:00' })}
+      <div class="grid g2"><div class="box"><h2>イベント</h2><div class="grid g2">${F('イベント名', 'meta.eventName')}<div></div>${F('開催日', 'meta.eventDate', 'text', { ph: '2026-12-22', help: '時間管理（押し・巻き）の基準' })}${F('開始時刻', 'meta.startTime', 'text', { ph: '18:00', help: '最初のシーンの開始予定' })}
           ${F('チーム回答の確定', 'meta.teamSubmit', 'select', { options: [['any', 'チームの誰でも確定できる'], ['leader', '回答代表者のみ（参加者タブで設定）']] })}
-          ${F('参加用URL（公開サーバー利用時）', 'meta.publicUrl', 'text', { ph: '空欄＝このPCのLANアドレス', help: 'クラウドやトンネルで公開する場合にURLを入力（QRに反映）' })}
+          ${F('参加用URL（公開サーバー利用時）', 'meta.publicUrl', 'text', { ph: '空欄＝自動', help: '空欄なら自動（クラウドの公開URL、またはこのPCのLANアドレス）。独自ドメインを使う場合に入力（QRに反映）' })}
           ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number')}${F('WANTED単位', 'meta.wantedUnit')}</div></div>
         <div class="box"><h2>参加用QR</h2><div class="row" style="align-items:flex-start"><img src="/api/qr.svg?text=${encodeURIComponent(INFO.joinUrl || '')}" style="width:150px;background:#fff;padding:6px;border-radius:8px">
           <div class="grow" style="font-size:12px;line-height:1.8"><b class="mono">${esc(INFO.joinUrl || '')}</b><br><span class="muted">このPCのアドレス：</span><br>${(INFO.lan || []).map((u) => `<span class="mono">${esc(u)}</span>`).join('<br>') || '<span class="muted">LAN未接続</span>'}
           <br><span class="muted">参加者のスマホが同じWi-Fiに接続している必要があります。</span></div></div></div></div>
+      <div class="box"><h2>スタッフ用（司会・黒子）</h2><div class="row" style="align-items:flex-start;gap:16px">
+          <img src="/api/qr.svg?text=${encodeURIComponent(INFO.cueUrl || '')}" style="width:120px;background:#fff;padding:6px;border-radius:8px">
+          <div class="grow" style="font-size:13px;line-height:1.9">⏱ 進行タイマー：<a class="mono" href="/cue" target="_blank" style="color:var(--accent)">${esc(INFO.cueUrl || '/cue')}</a><br>
+          🤫 子供カード：<a class="mono" href="/kids" target="_blank" style="color:var(--accent)">${esc((INFO.base || '') + '/kids')}</a><br>
+          スタッフ用パスワード：<b class="mono gold" style="font-size:16px">${esc(INFO.staffPassword || '')}</b>
+          <div class="muted" style="font-size:12px">司会・スタッフにはこのパスワードを伝えてください（運営画面には入れません）。固定したい場合は環境変数 STAFF_PASSWORD。</div></div></div></div>
       <div class="box"><h2>デザイン</h2><div class="grid g6">${F('背景', 'design.bg', 'color')}${F('パネル', 'design.panel', 'color')}${F('ゴールド', 'design.gold', 'color')}${F('アクセント', 'design.accent', 'color')}${F('警告', 'design.danger', 'color')}${F('文字', 'design.text', 'color')}
         ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）' })}</div></div>
       <div class="grid g2"><div class="box"><h2>バックアップ</h2><div class="row"><a class="btn" href="/api/export/backup.json?key=${encodeURIComponent(pw)}">💾 全データをダウンロード</a>
@@ -1102,7 +1511,7 @@
   // モーダル
   // =========================================================
   function modal(html) { const m = $('#modal'); m.innerHTML = `<div class="mbox">${html}</div>`; m.classList.remove('hidden'); }
-  function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
+  function closeModal() { picker = null; $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
   document.addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
 
   if (pw) start(); else login();

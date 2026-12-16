@@ -31,12 +31,12 @@
 <script>
 (function () {
   const { esc, $ } = Z;
-  let pw = localStorage.getItem('livant_admin_pw') || '';
+  let pw = localStorage.getItem('livant_staff_pw') || localStorage.getItem('livant_admin_pw') || '';
   let covered = false;
   let K = null;
   function login(msg) {
-    $('#main').innerHTML = `<form id="f"><div class="msg">${esc(msg || '運営パスワードを入力')}</div><input type="password" id="pw" autocomplete="current-password"><button class="go">開く</button></form>`;
-    $('#f').onsubmit = (e) => { e.preventDefault(); pw = $('#pw').value; localStorage.setItem('livant_admin_pw', pw); start(); };
+    $('#main').innerHTML = `<form id="f"><div class="msg">${esc(msg || 'スタッフ用パスワードを入力')}</div><input type="password" id="pw" autocomplete="current-password"><button class="go">開く</button></form>`;
+    $('#f').onsubmit = (e) => { e.preventDefault(); pw = $('#pw').value.trim(); localStorage.setItem('livant_staff_pw', pw); start(); };
   }
   function render() {
     if (!K) return;
