@@ -1014,17 +1014,17 @@
     C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: '動画' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'BGM' }); });
     C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: '動画' }); });
     const have = new Set(MEDIA.map((m) => m.file));
-    const req = required.map((r) => `<tr><td>${r.kind}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td><td>${have.has(r.file) ? '<span class="tag ok">配置済み</span>' : '<span class="tag ng">未配置</span>'}</td></tr>`).join('');
+    const req = required.map((r) => `<tr><td>${r.kind}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td><td>${have.has(r.file) ? (MEDIA.find((m) => m.file === r.file).builtin ? '<span class="tag ok">標準BGM</span>' : '<span class="tag ok">配置済み</span>') : '<span class="tag ng">未配置</span>'}</td></tr>`).join('');
     const rows = MEDIA.map((m) => `<tr><td><span class="tag">${m.kind}</span></td><td class="mono">${esc(m.file)}</td><td class="mono">${(m.size / 1024 / 1024).toFixed(1)} MB</td>
       <td>${m.kind === 'audio' ? `<audio controls preload="none" src="${mediaSrc(m.file)}" style="height:30px"></audio>` : m.kind === 'image' ? `<img src="${mediaSrc(m.file)}" style="height:40px">` : `<a href="${mediaSrc(m.file)}" target="_blank" style="color:var(--accent)">開く</a>`}</td>
-      <td style="font-size:12px">${used(m.file).map(esc).join('、')}</td><td><button class="btn xs red" data-delmedia="${esc(m.file)}">削除</button></td></tr>`).join('');
+      <td style="font-size:12px">${used(m.file).map(esc).join('、')}</td><td>${m.builtin ? '<span class="tag" title="同じ名前でアップロードすると差し替わります">標準</span>' : `<button class="btn xs red" data-delmedia="${esc(m.file)}">削除</button>`}</td></tr>`).join('');
     const sfx = (C.sfx || []).map((x, i) => `<tr><td><input data-bind="sfx.${i}.name" value="${esc(x.name)}"></td><td><input data-bind="sfx.${i}.file" value="${esc(x.file)}" list="dl-audio"></td><td>${opBtns('sfx', i, { dup: false })}</td></tr>`).join('');
     return `<h1>映像・BGM・画像 <small>動画は後から追加OK：同じファイル名でアップロードすると自動で差し替わります</small></h1>
       <div class="box"><div class="media-drop" id="drop">ここに動画・音声・画像ファイルをドラッグ＆ドロップ<br><small>（またはクリックして選択 ・ mp4 / mp3 / wav / m4a / png / jpg / svg など）</small><input type="file" id="fileIn" multiple hidden></div><div id="upq"></div></div>
       <div class="grid g2"><div class="box"><h2>必要なファイル（タイムライン・ゲームで指定中）</h2><div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル名</th><th>使用場所</th><th>状態</th></tr>${req}</table></div></div>
         <div class="box"><h2>効果音ライブラリ（本番進行タブの効果音パッドに追加）</h2><table class="t"><tr><th>ボタン名</th><th>ファイル</th><th></th></tr>${sfx}</table><button class="btn sm" style="margin-top:8px" data-op="add" data-path="sfx" data-tpl="sfx">＋ 追加</button>
           <p class="muted" style="font-size:12px">音源がなくても、スタート・正解・ファンファーレなどの基本効果音は内蔵シンセで鳴ります。</p></div></div>
-      <div class="box"><h2>アップロード済み（${MEDIA.length}）</h2><div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル</th><th>サイズ</th><th>プレビュー</th><th>使用場所</th><th></th></tr>${rows}</table></div></div>`;
+      <div class="box"><h2>ファイル一覧（${MEDIA.length}）<small class="muted">「標準」は同梱曲。同じ名前でアップロードすると差し替わります</small></h2><div class="scroll"><table class="t"><tr><th>種類</th><th>ファイル</th><th>サイズ</th><th>プレビュー</th><th>使用場所</th><th></th></tr>${rows}</table></div></div>`;
   }
   document.addEventListener('click', async (e) => {
     if (e.target.closest('#drop')) { $('#fileIn').click(); return; }

@@ -37,29 +37,41 @@ const mediaPath = (f) => {
   if (!name || name.startsWith('.')) return null;
   return path.join(MEDIA_DIR, name);
 };
+// 同梱の標準素材（オリジナル BGM など）。media/ に同名ファイルがあればそちらが優先される。
+const DEFAULT_MEDIA_DIR = path.join(__dirname, 'media-default');
+const defaultPath = (f) => {
+  const name = safeName(f);
+  if (!name || name.startsWith('.')) return null;
+  return path.join(DEFAULT_MEDIA_DIR, name);
+};
 const existsCache = new Map();
 function mediaExists(f) {
   const p = mediaPath(f);
   if (!p) return false;
   const hit = existsCache.get(p);
   if (hit && Date.now() - hit.t < 2000) return hit.v;
-  const v = fs.existsSync(p);
+  const v = fs.existsSync(p) || fs.existsSync(defaultPath(f));
   existsCache.set(p, { v, t: Date.now() });
   return v;
 }
-function listMedia() {
+function readMediaDir(dir, builtin) {
   try {
-    return fs.readdirSync(MEDIA_DIR)
+    return fs.readdirSync(dir)
       .filter((f) => !f.startsWith('.') && f !== 'README.md')
       .map((f) => {
-        const st = fs.statSync(path.join(MEDIA_DIR, f));
-        return { file: f, kind: kindOf(f), size: st.size, mtime: st.mtimeMs };
+        const st = fs.statSync(path.join(dir, f));
+        return { file: f, kind: kindOf(f), size: st.size, mtime: st.mtimeMs, builtin };
       })
-      .filter((x) => x.kind !== 'other')
-      .sort((a, b) => a.file.localeCompare(b.file));
+      .filter((x) => x.kind !== 'other');
   } catch (e) {
     return [];
   }
+}
+function listMedia() {
+  const own = readMediaDir(MEDIA_DIR, false);
+  const names = new Set(own.map((m) => m.file));
+  const builtin = readMediaDir(DEFAULT_MEDIA_DIR, true).filter((m) => !names.has(m.file));
+  return own.concat(builtin).sort((a, b) => a.file.localeCompare(b.file));
 }
 
 const engine = new Engine(store, {
@@ -100,7 +112,7 @@ for (const page of ['screen', 'play', 'admin', 'kids']) {
   app.get('/' + page, (req, res) => res.sendFile(path.join(PUBLIC, page + '.html')));
 }
 app.use(express.static(PUBLIC, { extensions: ['html'] }));
-app.use('/media', express.static(MEDIA_DIR, { fallthrough: false }));
+app.use('/media', express.static(MEDIA_DIR), express.static(DEFAULT_MEDIA_DIR, { fallthrough: false }));
 
 app.get('/api/info', (req, res) => {
   res.json({ base: baseUrl(), joinUrl: baseUrl() + '/play', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`), port: PORT });

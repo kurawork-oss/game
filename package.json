@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "bgm": "python3 tools/bgm/make_bgm.py"
   },
   "engines": {
     "node": ">=18"

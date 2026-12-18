@@ -20,3 +20,11 @@
 | `bgm_ranking.mp3` / `bgm_ending.mp3` | ランキング・エンディング |
 
 ファイル名はタイムラインで自由に変更できます。未配置の動画は字幕カード（台詞）で代替表示されるので、動画がそろう前でもリハーサルできます。
+
+## 標準 BGM（同梱）
+
+BGM 9 曲（`bgm_lobby` `opening` `bgm_toy` `bgm_kart` `bgm_gadget` `bgm_monster` `bgm_detective` `bgm_ranking` `bgm_ending`）は、
+オリジナル曲を `media-default/` に同梱しています。このフォルダ（`media/`）に**同じファイル名**の曲を置くか、運営画面からアップロードすると、そちらが優先されます。
+
+同梱曲は `tools/bgm/make_bgm.py` ですべて合成したもので、外部の音源は使っていません（著作権・ライセンスの心配なし）。
+作り直す場合は `npm run bgm`（Python 3 + numpy + ffmpeg が必要）。
