@@ -1,5 +1,7 @@
 {
   "git": {
-    "deploymentEnabled": false
+    "deploymentEnabled": {
+      "claude/vigilant-goldberg-3iew6z": false
+    }
   }
 }
