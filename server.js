@@ -19,6 +19,9 @@ const { Engine } = require('./lib/engine');
 const schedule = require('./public/js/schedule');
 
 const PORT = Number(process.env.PORT) || 3000;
+// `npm run online`（= node server.js --tunnel）でインターネット公開（lib/tunnel.js）
+const TUNNEL = process.argv.includes('--tunnel') || /^(1|true|on)$/i.test(process.env.TUNNEL || '');
+let tunnelUrl = null;
 const store = new Store();
 const isStaffPw = (pw) => !!pw && (pw === store.secret.adminPassword || pw === store.secret.staffPassword);
 
@@ -134,6 +137,7 @@ function envPublicUrl() {
   return '';
 }
 function baseUrl() {
+  if (tunnelUrl) return tunnelUrl; // インターネット公開中はその URL（起動ごとに変わるので保存しない）
   const pub = (store.content.meta.publicUrl || envPublicUrl() || '').trim().replace(/\/+$/, '');
   if (pub) return pub;
   const ip = lanAddresses()[0] || 'localhost';
@@ -397,7 +401,7 @@ function adminContent() {
     content: c,
     media,
     storage: storageInfo(media),
-    info: { base: baseUrl(), joinUrl: baseUrl() + '/play', cueUrl: baseUrl() + '/cue', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`), staffPassword: store.secret.staffPassword },
+    info: { base: baseUrl(), joinUrl: baseUrl() + '/play', cueUrl: baseUrl() + '/cue', lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`), staffPassword: store.secret.staffPassword, tunnel: TUNNEL ? (tunnelUrl || 'starting') : null },
   };
 }
 
@@ -664,6 +668,24 @@ server.listen(PORT, () => {
   console.log(`  運営パスワード: ${store.secret.adminPassword}${process.env.ADMIN_PASSWORD ? '（環境変数）' : '（data/secret.json）'}`);
   console.log(`  スタッフ用パスワード（進行タイマー・子供カード）: ${store.secret.staffPassword}`);
   console.log('');
+  if (TUNNEL) {
+    console.log('  インターネット公開を準備しています…（10〜30秒）');
+    require('./lib/tunnel').start({
+      port: PORT,
+      binDir: path.join(__dirname, 'bin'),
+      onUrl: (u) => {
+        tunnelUrl = u;
+        if (u) {
+          console.log('');
+          console.log(`  ✅ インターネット公開中： ${u}/play`);
+          console.log('     参加者はモバイル回線のまま、会場画面の QR から参加できます。');
+          console.log(`     会場画面はこの PC で http://localhost:${PORT}/screen を開いてください（動画がネットを通らない）。`);
+          console.log('');
+        }
+        engine.contentChanged(); // 会場画面・運営画面の QR を切り替える
+      },
+    });
+  }
 });
 
 const shutdown = () => { store.saveNow(); process.exit(0); };

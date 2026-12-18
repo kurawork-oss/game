@@ -6,6 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
+    "online": "node server.js --tunnel",
     "dev": "node --watch server.js",
     "test": "node test/smoke.js"
   },

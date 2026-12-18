@@ -971,7 +971,7 @@
       <div class="box"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">参加者（${C.participants.length}人）</h2>
         <button class="btn sm" data-op="add" data-path="participants" data-tpl="participant">＋ 参加者追加</button><button class="btn sm blue" data-roster>📋 名簿インポート</button><button class="btn sm primary" data-print>🪪 パスポート（QR）を印刷</button></div>
         <div class="scroll" style="max-height:none"><table class="t"><tr><th>ID</th><th>名前</th><th>チーム</th><th>区分</th><th>競技対象</th><th>役職</th><th>アバター</th><th>写真</th><th>ログイン</th><th></th></tr>${people}</table></div>
-        <p class="muted" style="font-size:12px">・「競技対象」を外すとランキング・チーム平均の対象外（乳児など）。子供はジュニアランキングで別枠表彰。<br>・参加用URL：<span class="mono">${esc(INFO.joinUrl || '')}</span>（会場画面のQRと同じ）。パスポートのQRは本人専用のログインURLです。</p></div>`;
+        <p class="muted" style="font-size:12px">・「競技対象」を外すとランキング・チーム平均の対象外（乳児など）。子供はジュニアランキングで別枠表彰。<br>・参加用URL：<span class="mono">${esc(INFO.joinUrl || '')}</span>（会場画面のQRと同じ）。パスポートのQRは本人専用のログインURLです。${INFO.tunnel ? '<br><b style="color:#ffd84a">⚠ インターネット公開中は起動のたびにURLが変わります。パスポートは印刷せず、会場画面のQRから参加してもらってください。</b>' : ''}</p></div>`;
   }
 
   document.addEventListener('click', async (e) => {
@@ -1469,11 +1469,11 @@
     return `<h1>設定・デザイン</h1>
       <div class="grid g2"><div class="box"><h2>イベント</h2><div class="grid g2">${F('イベント名', 'meta.eventName')}<div></div>${F('開催日', 'meta.eventDate', 'text', { ph: '2026-12-22', help: '時間管理（押し・巻き）の基準' })}${F('開始時刻', 'meta.startTime', 'text', { ph: '18:00', help: '最初のシーンの開始予定' })}
           ${F('チーム回答の確定', 'meta.teamSubmit', 'select', { options: [['any', 'チームの誰でも確定できる'], ['leader', '回答代表者のみ（参加者タブで設定）']] })}
-          ${F('参加用URL（公開サーバー利用時）', 'meta.publicUrl', 'text', { ph: '空欄＝自動', help: '空欄なら自動（クラウドの公開URL、またはこのPCのLANアドレス）。独自ドメインを使う場合に入力（QRに反映）' })}
+          ${F('参加用URL（公開サーバー利用時）', 'meta.publicUrl', 'text', { ph: '空欄＝自動', help: '空欄なら自動（このPCのLANアドレス、またはクラウドの公開URL）。独自ドメインを使う場合に入力（QRに反映）。npm run online で起動中はインターネット公開のURLが優先されます' })}
           ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number')}${F('WANTED単位', 'meta.wantedUnit')}</div></div>
         <div class="box"><h2>参加用QR</h2><div class="row" style="align-items:flex-start"><img src="/api/qr.svg?text=${encodeURIComponent(INFO.joinUrl || '')}" style="width:150px;background:#fff;padding:6px;border-radius:8px">
           <div class="grow" style="font-size:12px;line-height:1.8"><b class="mono">${esc(INFO.joinUrl || '')}</b><br><span class="muted">このPCのアドレス：</span><br>${(INFO.lan || []).map((u) => `<span class="mono">${esc(u)}</span>`).join('<br>') || '<span class="muted">LAN未接続</span>'}
-          <br><span class="muted">参加者のスマホが同じWi-Fiに接続している必要があります。</span></div></div></div></div>
+          <br>${INFO.tunnel === 'starting' ? '<b>🌐 インターネット公開を準備中…</b>' : INFO.tunnel ? '<b style="color:#3ddc84">🌐 インターネット公開中</b>：モバイル回線のまま参加できます（URLは起動のたびに変わります）' : '<span class="muted">参加者のスマホが同じWi-Fiに接続している必要があります。モバイル回線で参加させるには <span class="mono">npm run online</span> で起動します。</span>'}</div></div></div></div>
       <div class="box"><h2>スタッフ用（司会・黒子）</h2><div class="row" style="align-items:flex-start;gap:16px">
           <img src="/api/qr.svg?text=${encodeURIComponent(INFO.cueUrl || '')}" style="width:120px;background:#fff;padding:6px;border-radius:8px">
           <div class="grow" style="font-size:13px;line-height:1.9">⏱ 進行タイマー：<a class="mono" href="/cue" target="_blank" style="color:var(--accent)">${esc(INFO.cueUrl || '/cue')}</a><br>

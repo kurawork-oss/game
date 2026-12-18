@@ -373,6 +373,13 @@ const waitFor = async (fn, label, ms = 4000) => {
 
   await stopServer();
   fs.rmSync(TMP, { recursive: true, force: true });
+  // インターネット公開：cloudflared の出力から公開URLだけを拾う（エラー文の api.trycloudflare.com は拾わない）
+  const { URL_RE } = require('../lib/tunnel');
+  const pick = (t) => (t.match(URL_RE) || [null])[0];
+  assert.strictEqual(pick('INF |  https://seasonal-deck-organisms-sf.trycloudflare.com  |'), 'https://seasonal-deck-organisms-sf.trycloudflare.com');
+  assert.strictEqual(pick('ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp'), null);
+  console.log('✓ インターネット公開（公開URLの読み取り）');
+
   console.log('\nALL TESTS PASSED');
   process.exit(0);
 })().catch(async (e) => {
