@@ -153,21 +153,33 @@
   function gameView(g) {
     const head = `<div class="code">${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム戦' : '個人戦'}</div><h2 style="margin:4px 0 0">${esc(g.title)}</h2>`;
     if (g.phase === 'intro') {
-      return `<div class="card">${head}<p class="muted" style="margin:4px 0 12px">${esc(g.subtitle || '')}</p><ol class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol></div>
+      return `<div class="card">${head}<p class="muted" style="margin:4px 0 12px">${esc(g.subtitle || '')}</p><ol class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${refLine(g)}</div>
+        ${divisionNote(g)}
         ${g.navigator ? navigatorCard(C(g.navigator.characterId), g.navigator.text) : ''}
         <div class="card center muted">スタートの合図を待て…</div>`;
     }
     if (g.phase === 'memory') {
+      if (g.memory && g.memory.grid) {
+        const setNo = g.sets ? `SET ${g.sets.index + 1} / ${g.sets.count}` : '';
+        if (!g.memory.onPhones) return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの盤面を<br>覚えろ！</div><p class="muted">${setNo}</p></div>`;
+        const cols = Math.max(1, ...g.memory.grid.map((r) => r.length));
+        return `<div class="card">${head}<p class="big" style="margin:6px 0">盤面を記憶せよ！ <span class="code">${setNo}</span></p>
+          <div class="board-grid" style="grid-template-columns:repeat(${cols},1fr)">${g.memory.grid.flat().map((n) => `<div class="bc">${esc(n)}</div>`).join('')}</div>
+          <p class="muted" style="font-size:12px">名前と場所を覚えよう。消えたら10問（各10秒）</p></div>`;
+      }
       if (g.memory && g.memory.onPhones) {
         return `<div class="card">${head}<p class="big">図鑑を記憶せよ！</p><div class="dex-grid">${(g.memory.monsterIds || []).map(M).filter(Boolean).map((m) => `<div class="dex-cell"><div class="pic">${Z.monsterSVG(m)}</div>${esc(m.name)}<br><span class="muted">${esc(m.type)}・${esc(m.colorName || '')}</span></div>`).join('')}</div></div>`;
       }
       return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの図鑑を<br>覚えろ！</div><p class="muted">名前・色・タイプ</p></div>`;
     }
     const play = ME.play || {};
+    if (play.noDivision && g.phase !== 'result') return `<div class="card center">${head}<div class="wait-anim">⚠️</div><div class="big">事業部が未設定です</div><p class="muted">あなたのチームの事業部（CR／アライアンス）が登録されていません。運営スタッフに伝えてください。</p></div>`;
+    if (g.phase === 'review') return reviewView(g, play, head);
     if (g.phase === 'result') {
       const sm = play.summary || {};
       return `<div class="card center">${head}<div class="result-box"><div class="code">MISSION RESULT</div>
-        <div class="gain">+${sm.coins || 0} COIN</div><p class="big">${sm.rank ? `${sm.rank}位 <span class="muted" style="font-size:16px">/ ${sm.total}${g.scope === 'team' ? 'チーム' : '人'}</span>` : '-'}</p></div></div>
+        <div class="gain">+${sm.coins || 0} COIN</div><p class="big">${sm.rank ? `${sm.rank}位 <span class="muted" style="font-size:16px">/ ${sm.total}${g.scope === 'team' ? 'チーム' : '人'}</span>` : '-'}</p></div>
+        ${refLine(g)}</div>
         ${(g.unlockEvidence || []).length ? evidenceCard(false, g.unlockEvidence) : ''}`;
     }
     if (g.mode === 'rush') return rushView(g, play, head);
@@ -175,12 +187,32 @@
     return hostView(g, play, head);
   }
 
+  const refLine = (g) => (g.ref ? `<div class="ref-line">REF ${esc(g.ref)}</div>` : '');
+  const divName = (d) => (d === 'Alliance' ? 'アライアンス' : d || '');
+  const divisionNote = (g) => (g.divisional && ME.play && ME.play.division ? `<div class="card center"><span class="pill">${esc(divName(ME.play.division))} の問題が出ます</span></div>` : '');
+
+  // ---- 記憶ゲームの答え合わせ（セットの10問） ----
+  function reviewView(g, play, head) {
+    const mine = {};
+    for (const r of play.review || []) mine[r.qId] = r;
+    const ok = (play.review || []).filter((r) => r.correct).length;
+    const rows = (g.review || []).map((q, i) => {
+      const r = mine[q.id] || {};
+      const pick = r.value != null ? `${Z.letter(r.value)}. ${(q.options[r.value] || {}).text || ''}` : '未回答';
+      return `<div class="rv"><span class="mk ${r.correct ? 'ok' : 'ng'}">${r.correct ? '◯' : '×'}</span><div class="rv-b"><div class="rv-q">Q${i + 1} ${esc(q.prompt)}</div>
+        <div class="rv-a">正解：${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}${r.correct ? '' : `<br><span class="muted">あなた：${esc(pick)}</span>`}</div></div>${r.score ? `<span class="pill ok">+${r.score}</span>` : ''}</div>`;
+    }).join('');
+    return `<div class="card">${head}<div class="code" style="margin-top:6px">答え合わせ ・ SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</div>
+      <p class="big" style="margin:6px 0">${ok} / ${(g.review || []).length} 問 正解</p>${rows}</div>`;
+  }
+
   // ---- host（1問ずつ） ----
   function hostView(g, play, head) {
     const q = g.question;
     if (!q) return waitCard('次の問題を待っています', '');
     const reveal = ['reveal', 'result'].includes(g.phase);
-    const qhead = `<div class="code">Q${g.qIndex + 1} / ${g.questionCount}${q.points ? ` ・ ${q.points} COIN` : ''}</div><div class="q-prompt">${esc(q.prompt)}</div>`;
+    const qno = g.sets && g.sets.qInSet ? `SET ${g.sets.index + 1}/${g.sets.count} ・ Q${g.sets.qInSet} / ${g.sets.size}` : `Q${g.qIndex + 1} / ${g.questionCount}`;
+    const qhead = `<div class="code">${qno}${q.points ? ` ・ ${q.points} COIN` : ''}</div><div class="q-prompt">${esc(q.prompt)}</div>`;
     if (play.kidCard && !reveal) {
       const k = play.kidCard;
       return `<div class="kid-card"><div class="kc-label">🤫 子供エージェントだけのひみつ</div>${k.imageUrl ? `<img src="${esc(k.imageUrl)}" alt="">` : ''}
@@ -201,7 +233,7 @@
     if (answered || g.phase === 'closed') {
       const val = answered ? answered.value : null;
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
-        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">正解発表を待て…</span></div></div>`;
+        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>`;
     }
     if (q.type === 'text') {
       return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
@@ -214,6 +246,10 @@
       return `<div class="card">${qhead}${optionsHTML(q, { chosen, act: 'draft' })}
         <div class="draft-by">${d ? `選択中：<b>${Z.letter(chosen)}</b>（${esc(who)}）チームで相談しよう` : 'チームで相談して選ぼう（選択はチーム全員に共有）'}</div>
         ${ME.canSubmit ? `<button class="btn" data-act="submit" ${chosen == null ? 'disabled' : ''}>チームの答えとして確定</button>` : '<div class="muted center">確定はチーム代表者が行います</div>'}</div>`;
+    }
+    // 自動進行の個人戦（記憶ゲーム）：選んだ時点で回答
+    if (g.autoAdvance && q.type === 'choice') {
+      return `<div class="card">${qhead}${optionsHTML(q, { act: 'quick' })}<div class="muted center" style="margin-top:8px;font-size:13px">タップした時点で回答になります</div></div>`;
     }
     const chosen = local.sel[q.id];
     return `<div class="card">${qhead}${optionsHTML(q, { chosen, act: 'pick' })}
@@ -230,7 +266,7 @@
 
   // ---- sheet（まとめて回答） ----
   function sheetView(g, play, head) {
-    const qs = g.questions || [];
+    const qs = sheetQs(g);
     const submitted = !!play.submitted;
     const open = g.phase === 'play' && !submitted;
     const results = play.results || {};
@@ -262,12 +298,18 @@
     return parts.join('');
   }
 
+  // 事業部別の問題は本人の分だけ ME.play.questions に届く
+  function sheetQs(g) {
+    const play = (ME && ME.play) || {};
+    return (play.gameId === g.id && play.questions) || g.questions || [];
+  }
+
   function tapHTML(q, taps, open, revealed) {
     const aspect = q.aspect || 0.75;
     const marks = (taps || []).map((t, i) => `<span class="tap-mark" style="left:${t.x}%;top:${t.y}%">${i + 1}</span>`).join('');
     const spots = revealed && q.spots ? q.spots.map((s) => `<span class="tap-spot" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
-    return `<div class="tap-wrap" style="margin-bottom:8px"><img src="${esc(q.image)}" alt=""><span class="lbl">BEFORE</span></div>
-      <div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">AFTER ・ タップ</span>${spots}${marks}</div>
+    return `<div class="tap-wrap" style="margin-bottom:8px"><img src="${esc(q.image)}" alt=""><span class="lbl">左の絵（見るだけ）</span></div>
+      <div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div>
       <div class="tap-info"><span>マーク ${taps.length} / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">マークをもう一度タップで取消</span>' : ''}</div>`;
   }
 
@@ -491,7 +533,7 @@
       }
       case 'sheetSubmit': {
         if (!g || busy) return;
-        const qs = g.questions || [];
+        const qs = sheetQs(g);
         const missing = qs.filter((q) => !(play.drafts && play.drafts[q.id] && play.drafts[q.id].value !== null && !(Array.isArray(play.drafts[q.id].value) && !play.drafts[q.id].value.length))).length;
         openOverlay(`<div class="center"><p class="big">回答を提出しますか？</p>${missing ? `<p style="color:var(--danger)">未回答が ${missing} 問あります</p>` : ''}<p class="muted">提出後は変更できません</p>
           <button class="btn" data-act="sheetSubmitOk">提出する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
@@ -501,12 +543,22 @@
         closeOverlay();
         busy = true;
         // テキスト回答の下書きを送ってから提出
-        for (const q of (g.questions || []).filter((x) => x.type === 'text')) {
+        for (const q of sheetQs(g).filter((x) => x.type === 'text')) {
           if (local.text[q.id] != null) await Z.emit(socket, 'player:draft', { gameId: g.id, qId: q.id, value: local.text[q.id] });
         }
         const r = await Z.emit(socket, 'player:submitSheet', { gameId: g.id });
         busy = false;
         if (!r.ok) Z.toast(r.error, 'error'); else { vibrate(60); Z.toast('提出しました！', 'ok'); }
+        return;
+      }
+      case 'quick': {
+        const q = g && g.question;
+        if (!q || busy || play.answer || q.id !== el.dataset.q) return;
+        busy = true;
+        local.sel[q.id] = Number(el.dataset.i);
+        const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value: Number(el.dataset.i) });
+        busy = false;
+        if (!r.ok) Z.toast(r.error, 'error'); else vibrate(40);
         return;
       }
       case 'rush': {
@@ -537,7 +589,7 @@
     const g = V && V.game;
     if (!g) return null;
     if (g.question && g.question.id === qId) return g.question;
-    return (g.questions || []).find((q) => q.id === qId) || null;
+    return sheetQs(g).find((q) => q.id === qId) || null;
   }
 
   async function onTap(e, wrap) {
