@@ -86,21 +86,30 @@ const waitFor = async (fn, label, ms = 4000) => {
   again.close();
   console.log('✓ QRトークン再接続で同一ID');
 
-  // ---------- MISSION 01：間違い探し（sheet / team / tap） ----------
+  // ---------- MISSION 01：間違い探し（sheet / team / tap ・ 事業部別の絵） ----------
+  // チーム：東京一家(tA)=CR, 福岡BOYZ(tB)=Alliance, AAガールズ(tC)=CR
   await act('goto', { index: sceneIdx('g_toy') });
   await act('next'); // intro -> play（3秒カウントダウン）
   assert.strictEqual(admin.state.admin.live.phase, 'play');
-  const toyQ = G('g_toy').questions[0];
-  const early = await P.p01.call('player:draft', { gameId: 'g_toy', qId: toyQ.id, value: [] });
+  const toyCR = G('g_toy').questions.find((q) => q.division === 'CR');
+  const toyAL = G('g_toy').questions.find((q) => q.division === 'Alliance');
+  await waitFor(() => P.p07.state.me.play && P.p07.state.me.play.questions, 'division questions');
+  assert.deepStrictEqual(P.p07.state.me.play.questions.map((q) => q.id), [toyAL.id], 'Alliance gets only the Alliance picture');
+  assert.deepStrictEqual(P.p11.state.me.play.questions.map((q) => q.id), [toyCR.id], 'CR gets only the CR picture');
+  assert.ok(!('spots' in P.p11.state.me.play.questions[0]), 'targets hidden before reveal');
+  assert.deepStrictEqual(P.p01.state.view.game.questions, [], 'public view has no pictures (screen shows clock only)');
+  assert.ok(!JSON.stringify(P.p01.state.view).includes(toyCR.id), 'question not broadcast');
+  const early = await P.p01.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
   assert.ok(early.ok, 'draft during countdown is allowed');
   const r0 = await P.p01.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(!r0.ok || true);
   await sleep(3100);
-  const taps = (idxs) => idxs.map((i) => ({ x: toyQ.spots[i].x + 1, y: toyQ.spots[i].y - 1 }));
-  // r0 が提出済みになっていたら困るので、別チームで本テスト
-  let r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyQ.id, value: taps([3]).concat([{ x: 90, y: 90 }]) });
+  const taps = (q, idxs) => idxs.map((i) => ({ x: q.spots[i].x + 1, y: q.spots[i].y - 1 }));
+  let r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
+  assert.ok(!r.ok, 'other division picture rejected');
+  r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyAL.id, value: taps(toyAL, [3]).concat([{ x: 2, y: 2 }]) });
   assert.ok(r.ok, r.error);
-  r = await P.p11.call('player:draft', { gameId: 'g_toy', qId: toyQ.id, value: taps([0, 1, 2, 3, 4]) });
+  r = await P.p11.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: taps(toyCR, [0, 1, 2, 3, 4]) });
   assert.ok(r.ok, r.error);
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(r.ok, r.error);
@@ -108,24 +117,28 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(!r.ok, 'double submit rejected');
   await act('next'); // close -> 福岡は自動提出
   assert.ok(admin.state.admin.detail.submitted.tB.auto, 'auto submit');
-  await act('next'); // reveal Q1
+  assert.strictEqual(admin.state.admin.nextAction.id, 'revealAll');
+  await act('next'); // 正解発表（全事業部）
+  await waitFor(() => P.p07.state.me.play.questions[0].spots, 'targets after reveal');
   await act('next'); // result
   await waitFor(() => admin.state.admin.live.phase === 'result', 'toy result');
   // AAガールズ（競技対象5人）各50、福岡（4人）各10
   assert.strictEqual(coins('p11'), 50);
   assert.strictEqual(coins('p07'), 10);
+  assert.strictEqual(P.p01.state.view.game.ref, 'V-17');
   assert.ok(admin.state.admin.live.evidenceUnlocked.includes('E-02'));
   const toyAgain = admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_toy' && !e.undone).length;
   await act('rescore', { gameId: 'g_toy' });
   assert.strictEqual(coins('p11'), 50, 'rescore keeps totals');
   assert.strictEqual(admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_toy' && !e.undone).length, toyAgain);
-  console.log('✓ 間違い探し（タップ判定・自動提出・チーム全員付与・再採点で二重加算なし）');
+  console.log('✓ 間違い探し（事業部別の絵・他事業部は回答不可・タップ判定・自動提出・再採点で二重加算なし）');
 
-  // ---------- MISSION 02：ハテナボックス（rush） ----------
+  // ---------- MISSION 02：ハテナボックス（rush ・ 事業部別・予備除外） ----------
   await act('goto', { index: sceneIdx('g_kart') });
   await act('next');
   await sleep(3100);
   const kart = G('g_kart');
+  assert.strictEqual(P.p01.state.view.game.questionCount, 50, 'spare questions excluded');
   const answerRush = async (s, correct) => {
     const q = await waitFor(() => s.state.me.play.rush && s.state.me.play.rush.question, 'rush q');
     const full = kart.questions.find((x) => x.id === q.id);
@@ -134,22 +147,31 @@ const waitFor = async (fn, label, ms = 4000) => {
     await waitFor(() => !s.state.me.play.rush.question || s.state.me.play.rush.question.id !== q.id, 'next rush q');
     return res;
   };
-  for (let i = 0; i < 3; i++) assert.ok((await answerRush(P.p01, true)).correct);
+  const p01Before = coins('p01');
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    seen.push(P.p01.state.me.play.rush.question.id);
+    assert.ok((await answerRush(P.p01, true)).correct);
+  }
+  assert.deepStrictEqual(seen, ['kart_CR_01', 'kart_CR_02', 'kart_CR_03'], 'CR questions in data order');
+  assert.strictEqual(P.p07.state.me.play.rush.question.id, 'kart_Alliance_01');
+  assert.deepStrictEqual(P.p07.state.me.play.rush.question.options.map((o) => o.text), kart.questions.find((q) => q.id === 'kart_Alliance_01').options.map((o) => o.text), 'choices keep data order');
   const wrong = await answerRush(P.p07, false);
-  assert.ok(!wrong.correct && wrong.lockUntil > Date.now(), 'wrong -> spin lock');
+  assert.ok(!wrong.correct && wrong.lockUntil - Date.now() > 2500, 'wrong -> 3s lock');
   const q7 = P.p07.state.me.play.rush.question;
   const spin = await P.p07.call('player:rush', { gameId: 'g_kart', qId: q7.id, value: 0 });
   assert.ok(!spin.ok && /スピン/.test(spin.error), 'answer during spin rejected');
   await act('next'); // close
   await act('next'); // result
-  const kres = admin.state.view ? null : null; // eslint-disable-line no-unused-vars
-  assert.strictEqual(coins('p01'), 15, 'p01 kart 3*5');
-  console.log('✓ ハテナボックス（個別出題・即時判定・スピンロック）');
+  assert.strictEqual(coins('p01') - p01Before, 6, 'p01 kart 3*2');
+  console.log('✓ ハテナボックス（事業部別・データ順・予備除外・正解2COIN・3秒ロック）');
 
-  // ---------- MISSION 03：秘密兵器（host / team / 子供カード） ----------
+  // ---------- MISSION 03：秘密兵器（host / team / 演者カード ・ 本番2問） ----------
   await act('goto', { index: sceneIdx('g_gesture') });
   await act('next'); // Q1
+  assert.strictEqual(P.p01.state.view.game.questionCount, 2, 'only the first 2 gestures are live');
   const gq = G('g_gesture').questions[0];
+  assert.strictEqual(P.p01.state.view.game.question.options.length, 10);
   await waitFor(() => P.p05.state.me.play && P.p05.state.me.play.kidCard, 'kid card for child');
   assert.strictEqual(P.p05.state.me.play.kidCard.text, gq.kidCard.text);
   assert.ok(!P.p01.state.me.play.kidCard, 'adult has no kid card');
@@ -166,39 +188,71 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(r.ok);
   assert.ok(!('answer' in P.p01.state.view.game.question), 'answer hidden before reveal');
   const before = coins('p01');
+  const p05before = coins('p05');
   await act('next'); // close
   await act('next'); // reveal
   await waitFor(() => P.p01.state.view.game.question.answer === gq.answer, 'answer visible after reveal');
-  assert.strictEqual(coins('p01') - before, 30);
-  assert.strictEqual(coins('p05'), 30 + 0, 'child gets team coins');
+  assert.strictEqual(coins('p01') - before, 50);
+  assert.strictEqual(coins('p05') - p05before, 50, 'child gets team coins');
   // 代理回答（運営）で AA を正解に → 再採点で加算
   const p11before = coins('p11');
   await act('answer', { gameId: 'g_gesture', qId: gq.id, subjectId: 'tC', value: gq.answer });
-  assert.strictEqual(coins('p11') - p11before, 30, 'admin proxy answer rescored');
+  assert.strictEqual(coins('p11') - p11before, 50, 'admin proxy answer rescored');
   await act('do', { id: 'result' });
-  console.log('✓ 秘密兵器（子供カード限定表示・チーム共有下書き・代理回答）');
+  console.log('✓ 秘密兵器（10択・本番2問・演者カード限定表示・代表正解50COIN・代理回答）');
 
-  // ---------- MISSION 04：モンスター（host / individual / 捕獲・進化） ----------
+  // ---------- MISSION 04：記憶ゲーム（3セット自動進行・100点換算） ----------
   await act('goto', { index: sceneIdx('g_monster') });
-  await act('next'); // memory
-  assert.strictEqual(admin.state.admin.live.phase, 'memory');
-  assert.ok(P.p01.state.view.game.memory, 'memory visible during memory phase');
-  await act('do', { id: 'question' });
   const mon = G('g_monster');
-  for (let i = 0; i < 4; i++) {
-    const q = mon.questions[i];
-    await waitFor(() => admin.state.admin.live.qIndex === i && admin.state.admin.live.phase === 'question', 'mon q' + i);
-    r = await P.p01.call('player:answer', { gameId: 'g_monster', qId: q.id, value: q.answer });
-    assert.ok(r.ok, r.error);
-    await act('next'); // close
-    await act('next'); // reveal
-    if (i < 3) await act('next'); // next question
+  const liveSets = mon.memory.sets.filter((st) => !st.spare);
+  assert.deepStrictEqual(liveSets.map((st) => st.id), ['01', '02', '03']);
+  const p01mon = coins('p01');
+  const p07mon = coins('p07');
+  // セットごとに p01 / p07 が正解する問題数
+  const plan = [{ p01: 10, p07: 5 }, { p01: 10, p07: 0 }, { p01: 0, p07: 0 }];
+  for (let si = 0; si < 3; si++) {
+    if (si === 0) assert.strictEqual(admin.state.admin.nextAction.id, 'memory');
+    await act('next'); // 記憶タイム
+    assert.strictEqual(admin.state.admin.live.phase, 'memory');
+    const vg = P.p01.state.view.game;
+    assert.deepStrictEqual(vg.memory.grid, liveSets[si].grid, 'board of the current set');
+    const viewTxt = JSON.stringify(P.p01.state.view);
+    for (const other of mon.memory.sets.filter((st) => st.id !== liveSets[si].id)) {
+      assert.ok(!viewTxt.includes(JSON.stringify(other.grid[0])), 'other boards are never sent');
+    }
+    assert.ok(!viewTxt.includes(mon.questions.find((q) => q.set === liveSets[si].id).prompt), 'questions not sent during memory');
+    await act('next'); // 盤面を消して Q1
+    const qs = mon.questions.filter((q) => q.set === liveSets[si].id);
+    assert.strictEqual(qs.length, 10);
+    for (let k = 0; k < 10; k++) {
+      await waitFor(() => admin.state.admin.live.phase === 'question' && P.p01.state.view.game.question && P.p01.state.view.game.question.id === qs[k].id, `mem s${si} q${k}`);
+      assert.strictEqual(P.p01.state.view.game.sets.qInSet, k + 1);
+      const ans = (pid, ok) => P[pid].call('player:answer', { gameId: 'g_monster', qId: qs[k].id, value: ok ? qs[k].answer : (qs[k].answer + 1) % qs[k].options.length });
+      r = await ans('p01', k < plan[si].p01);
+      assert.ok(r.ok, r.error);
+      r = await ans('p07', k < plan[si].p07);
+      assert.ok(r.ok, r.error);
+      await act('next'); // 次の問題（10問目のあとは答え合わせ）
+    }
+    await waitFor(() => admin.state.admin.live.phase === 'review', 'review s' + si);
+    await waitFor(() => P.p01.state.me.play.review, 'my review');
+    assert.strictEqual(P.p01.state.me.play.review.filter((x) => x.correct).length, plan[si].p01);
+    assert.strictEqual(P.p01.state.view.game.review.length, 10);
+    assert.strictEqual(P.p01.state.view.game.review[0].answer, qs[0].answer, 'answers shown in review');
+    if (si < 2) assert.strictEqual(admin.state.admin.nextAction.id, 'nextSet');
   }
-  await waitFor(() => P.p01.state.me.partner.stage === 1, 'evolution to stage 2');
-  assert.strictEqual(P.p01.state.me.captures.length, 4);
-  await act('do', { id: 'result' });
+  assert.strictEqual(admin.state.admin.nextAction.id, 'result');
+  await act('next'); // result
+  // 20問正解 → 20×100÷30 = 66.7 → 67、5問正解 → 16.7 → 17
+  assert.strictEqual(coins('p01') - p01mon, 67);
+  assert.strictEqual(coins('p07') - p07mon, 17);
+  const monKeys = admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_monster' && !e.undone && e.target === 'p01');
+  assert.strictEqual(monKeys.length, 20, 'one ledger key per correct answer');
+  await act('rescore', { gameId: 'g_monster' });
+  assert.strictEqual(coins('p01') - p01mon, 67, 'rescore stable');
+  await waitFor(() => P.p01.state.me.partner.stage === 2, 'evolution after 20 correct');
   assert.ok(admin.state.admin.live.evidenceUnlocked.includes('E-08'));
-  console.log('✓ モンスター研究所（記憶タイム・捕獲・進化・証拠E-08）');
+  console.log('✓ 記憶ゲーム（3セット・盤面は1面ずつ配信・答え合わせ・30問で100点換算・1正解1キー）');
 
   // ---------- FINAL：FILE X（sheet / team / 段階公開） ----------
   await act('goto', { index: sceneIdx('g_filex') });

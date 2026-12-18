@@ -330,6 +330,15 @@ app.get('/api/export/results.csv', requireAdmin, (req, res) => {
 // 名簿インポート（スプレッドシートからコピー＆ペースト）
 // ---------------------------------------------------------------
 const TEAM_COLORS = ['#e8b04a', '#4aa3e8', '#e8566e', '#5fd08a', '#a879f0', '#f08a3c'];
+// 事業部の表記ゆれをそろえる（CR / Alliance / HR。アライアンス・ｱﾗｲｱﾝｽ なども Alliance に）
+function normDivision(v) {
+  const t = String(v || '').normalize('NFKC').trim();
+  if (!t) return '';
+  if (/^cr$/i.test(t)) return 'CR';
+  if (/^(alliance|アライアンス|al)$/i.test(t)) return 'Alliance';
+  if (/^hr$/i.test(t)) return 'HR';
+  return t;
+}
 function parseRoster(text, layout) {
   const rows = String(text || '').split(/\r?\n/).map((l) => (l.includes('\t') ? l.split('\t') : l.split(','))
     .map((x) => x.trim())).filter((r) => r.some(Boolean));
@@ -342,10 +351,11 @@ function parseRoster(text, layout) {
   }
   for (const r of rows) {
     if (r.join('').match(/氏名|名前|チーム.*役割/)) continue; // 見出し行
-    const [team, name, role = '', join = ''] = r;
+    const [team, name, role = '', join = '', division = ''] = r;
     if (!name) continue;
     out.push({
       team: team || '未所属',
+      division: normDivision(division),
       name,
       role: /子|child|kid|ジュニア/i.test(role) ? 'child' : 'adult',
       title: /司会/.test(role) ? '司会' : '',
@@ -364,7 +374,8 @@ function importRoster({ text, layout = 'rows', mode = 'replace' }) {
     const oldTeams = c.teams;
     c.teams = names.map((name, i) => {
       const old = oldTeams.find((t) => t.name === name) || oldTeams[i] || {};
-      return { id: old.id || newId('t'), name, unit: old.unit || '', color: old.color || TEAM_COLORS[i % TEAM_COLORS.length], leaderId: '' };
+      const div = (list.find((x) => cleanTeam(x.team) === name && x.division) || {}).division || old.division || '';
+      return { id: old.id || newId('t'), name, unit: old.unit || '', color: old.color || TEAM_COLORS[i % TEAM_COLORS.length], leaderId: '', division: div };
     });
     c.participants = [];
   }
@@ -372,9 +383,9 @@ function importRoster({ text, layout = 'rows', mode = 'replace' }) {
   for (const x of list) {
     let t = c.teams.find((tm) => tm.name === cleanTeam(x.team));
     if (!t) {
-      t = { id: newId('t'), name: cleanTeam(x.team), unit: '', color: TEAM_COLORS[c.teams.length % TEAM_COLORS.length], leaderId: '' };
+      t = { id: newId('t'), name: cleanTeam(x.team), unit: '', color: TEAM_COLORS[c.teams.length % TEAM_COLORS.length], leaderId: '', division: x.division || '' };
       c.teams.push(t);
-    }
+    } else if (x.division && !t.division) t.division = x.division;
     n += 1;
     c.participants.push({
       id: newId('p'), token: newToken(), agentId: 'LV-' + String(n).padStart(3, '0'), name: x.name, teamId: t.id,

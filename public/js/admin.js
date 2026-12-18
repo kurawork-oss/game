@@ -19,6 +19,16 @@
 
   const TYPE_LABEL = { lobby: 'ログイン待機', story: 'ストーリー', vs: 'VS演出', game: 'ゲーム', evidence: '証拠ファイル', ranking: 'ランキング', awards: '表彰', break: '休憩・幕間', ending: 'エンディング' };
   const S = Z.sched;
+  const DIV_OPTS = [['', '（未設定）'], ['CR', 'CR'], ['Alliance', 'アライアンス'], ['HR', 'HR']];
+  const divLabel = (d) => (DIV_OPTS.find((o) => o[0] === d) || [d, d])[1];
+  const divisional = (g) => g.mode !== 'host' || g.questions.some((q) => q.division);
+  const activeCount = (g) => {
+    if (g.memory && g.memory.sets) {
+      const ids = g.memory.sets.filter((st) => !st.spare).map((st) => st.id);
+      return g.questions.filter((q) => ids.includes(q.set)).length;
+    }
+    return g.questions.filter((q) => !q.spare).length;
+  };
   const MODE_LABEL = { host: '1問ずつ（運営が進行）', sheet: 'まとめて回答（全問表示・提出）', rush: 'スピード回答（個人が連続回答）' };
   const QTYPE_LABEL = { choice: '選択式（4択・10択など）', tap: '画像タップ（間違い探し）', text: '文字入力' };
 
@@ -221,7 +231,7 @@
     game_host: () => ({ id: rid('g'), code: 'MISSION', title: '新しいゲーム', subtitle: '', theme: '', mode: 'host', scope: 'individual', teamAward: 'members', timeLimit: 0, questionTime: 30, pointsPerCorrect: 10, draw: 0, shuffle: false, wrongLockMs: 0, goal: 0, introVideo: '', bgm: '', navigator: { characterId: '', text: '' }, rules: [], unlockEvidence: [], memory: null, evolution: null, suspects: [], showEvidence: false, questions: [] }),
     game_sheet: () => ({ ...TEMPLATES.game_host(), mode: 'sheet', scope: 'team', timeLimit: 300, questionTime: 0 }),
     game_rush: () => ({ ...TEMPLATES.game_host(), mode: 'rush', timeLimit: 180, questionTime: 0, pointsPerCorrect: 5, shuffle: true, wrongLockMs: 2000, goal: 15 }),
-    team: () => ({ id: rid('t'), name: '新しいチーム', unit: '', color: '#5fd08a', leaderId: '' }),
+    team: () => ({ id: rid('t'), name: '新しいチーム', unit: '', division: '', color: '#5fd08a', leaderId: '' }),
     participant: () => ({ id: rid('p'), token: null, agentId: 'LV-' + String(C.participants.length + 1).padStart(3, '0'), name: '新しい参加者', teamId: (C.teams[0] || {}).id || '', role: 'adult', competing: true, title: '', avatar: '', photo: '' }),
     character: () => ({ id: rid('c'), name: '新キャラ', role: '', emoji: '⭐', color: '#3fa7ff', image: '', description: '' }),
     evidence: () => ({ id: 'E-' + String(C.evidence.length + 1).padStart(2, '0'), title: '新しい証拠', detail: '', source: '', conclusion: '', image: '' }),
@@ -805,23 +815,41 @@
       <h3>ストーリー連動</h3><div class="grid g2">${F('結果発表で公開する証拠', p + '.unlockEvidence', 'ids', { options: evOptions() })}
         ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}</div>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>
-        ${g.memory ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('スマホにも図鑑を表示', p + '.memory.onPhones', 'check')}${F('表示するモンスター', p + '.memory.monsterIds', 'ids', { options: monOpts, cls: 'span-all' })}</div>` : ''}
+        ${g.memory && g.memory.sets ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('解説時間（秒）', p + '.memory.reviewTime', 'number')}${F('スマホにも盤面を表示', p + '.memory.onPhones', 'check')}${F('1問の制限時間（秒）', p + '.questionTime', 'number')}</div>
+          <div class="muted" style="font-size:12px;margin:8px 0">盤面セット：「本番」にチェックした盤面を上から順に出題します（予備と入れ替えるときはチェックを付け替え）。各盤面の設問は下の問題一覧で「盤面」を指定。</div>
+          <table class="t"><tr><th>盤面</th><th>本番</th><th>名前（5行×6列）</th><th>設問</th></tr>${g.memory.sets.map((st, si) => `<tr><td class="mono">${esc(st.id)}</td><td><input type="checkbox" data-setuse="${gi}" data-si="${si}" ${st.spare ? '' : 'checked'}></td>
+            <td style="font-size:11px">${(st.grid || []).map((r) => r.map(esc).join('・')).join('<br>')}</td><td class="mono">${g.questions.filter((q) => q.set === st.id).length}問</td></tr>`).join('')}</table>`
+        : g.memory ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('スマホにも図鑑を表示', p + '.memory.onPhones', 'check')}${F('表示するモンスター', p + '.memory.monsterIds', 'ids', { options: monOpts, cls: 'span-all' })}</div>` : ''}
         <h3>相棒の進化</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="evolution" data-gi="${gi}" ${g.evolution ? 'checked' : ''}> このゲームの正解数で相棒モンスターを進化させる</label></div>
         ${g.evolution ? `<div class="grid g4" style="margin-top:8px">${[0, 1, 2].map((k) => F(`進化${k + 1}段階目`, `${p}.evolution.chain.${k}`, 'select', { options: [['', '（なし）'], ...monOpts] })).join('')}${F('進化に必要な正解数（カンマ区切り）', p + '.evolution.thresholds', 'text', { help: '例：0,4,8', dtype: 'nums' })}</div>` : ''}` : ''}
       </div>
-      <div class="box"><div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">問題（${g.questions.length}問）${g.mode === 'rush' ? '<span class="muted" style="font-size:12px"> ・ スピード回答は全問がプールになります</span>' : ''}</h2>
+      <div class="box"><div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">問題（${g.questions.length}問${g.questions.some((q) => q.spare) || (g.memory && g.memory.sets) ? ` ・ 本番 ${activeCount(g)}問` : ''}）${g.mode === 'rush' ? '<span class="muted" style="font-size:12px"> ・ スピード回答は全問がプールになります</span>' : ''}</h2>
         <button class="btn sm" data-op="add" data-path="${p}.questions" data-tpl="q_choice">＋ 4択</button><button class="btn sm" data-op="add" data-path="${p}.questions" data-tpl="q_choice10">＋ 10択</button>
         <button class="btn sm" data-op="add" data-path="${p}.questions" data-tpl="q_tap">＋ 画像タップ</button><button class="btn sm" data-op="add" data-path="${p}.questions" data-tpl="q_text">＋ 文字入力</button>
         <button class="btn sm blue" data-import="${gi}">一括インポート</button></div>
         <div class="ed-list">${g.questions.map((q, qi) => questionItem(gi, qi)).join('')}</div></div>`;
   }
 
+  // 盤面セットの本番／予備
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.dataset.setuse) return;
+    const g = C.games[Number(el.dataset.setuse)];
+    const st = g.memory && g.memory.sets && g.memory.sets[Number(el.dataset.si)];
+    if (!st) return;
+    st.spare = !el.checked;
+    saveKey('games');
+    renderTab();
+  });
   // 記憶タイム・進化の ON/OFF
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (!el.dataset.gameflag) return;
     const g = C.games[Number(el.dataset.gi)];
-    if (el.dataset.gameflag === 'memory') g.memory = el.checked ? { duration: 30, monsterIds: C.monsters.map((m) => m.id), onPhones: false } : null;
+    if (el.dataset.gameflag === 'memory') {
+      if (!el.checked && g.memory && g.memory.sets && !confirm('盤面セット（' + g.memory.sets.length + '面）の設定も消えます。よろしいですか？')) { el.checked = true; return; }
+      g.memory = el.checked ? { duration: 30, monsterIds: C.monsters.map((m) => m.id), onPhones: false } : null;
+    }
     if (el.dataset.gameflag === 'evolution') g.evolution = el.checked ? { chain: C.monsters.slice(0, 3).map((m) => m.id), thresholds: [0, 4, 8] } : null;
     saveKey('games');
     renderTab();
@@ -836,7 +864,7 @@
     if (q.type === 'tap') ansPreview = `${(q.spots || []).length}か所`;
     if (q.type === 'text') ansPreview = `正解：${esc(q.answer || '')}`;
     return `<div class="ed-item"><div class="ed-head" data-toggle="${esc(q.id)}"><span class="n">Q${qi + 1}</span><span class="tag">${esc({ choice: q.options.length + '択', tap: 'タップ', text: '入力' }[q.type] || q.type)}</span>
-      <span class="tt">${esc(q.prompt)}</span><span class="muted" style="font-size:12px">${ansPreview}${q.points ? ` ・ ${q.points}COIN` : ''}</span>${opBtns(`games.${gi}.questions`, qi)}</div>
+      ${q.division ? `<span class="tag">${esc(divLabel(q.division))}</span>` : ''}${q.set ? `<span class="tag">盤面${esc(q.set)}</span>` : ''}${q.spare ? '<span class="tag gold">予備</span>' : ''}<span class="tt">${esc(q.prompt)}</span><span class="muted" style="font-size:12px">${ansPreview}${q.points ? ` ・ ${q.points}COIN` : ''}</span>${opBtns(`games.${gi}.questions`, qi)}</div>
       ${isOpen ? `<div class="ed-body">${questionEditor(gi, qi)}</div>` : ''}</div>`;
   }
 
@@ -848,6 +876,9 @@
       ${F('配点（COIN）', p + '.points', 'number', { help: q.type === 'tap' ? '1か所あたり' : '0＝ゲームの既定配点' })}
       ${g.mode === 'host' ? F('制限時間（秒）', p + '.time', 'number', { help: '0＝ゲームの既定' }) : '<div></div>'}
       ${C.monsters.length ? F('正解で捕獲するモンスター', p + '.capture', 'select', { options: [['', '（なし）'], ...C.monsters.map((m) => [m.id, m.name])] }) : '<div></div>'}
+      ${divisional(g) ? F('事業部', p + '.division', 'select', { options: DIV_OPTS, help: '空欄＝全員に出題' }) : ''}
+      ${g.memory && g.memory.sets ? F('盤面（セット）', p + '.set', 'select', { options: g.memory.sets.map((st) => [st.id, '盤面' + st.id]) }) : ''}
+      ${F('予備（本番では出題しない）', p + '.spare', 'check')}
       ${F('問題文', p + '.prompt', 'textarea', { cls: 'span-all', rows: 2 })}`;
     if (q.type === 'choice') {
       body += `${F('選択肢（1行に1つ・4択でも10択でも可）', p + '.options', 'options', { cls: 'span2', rows: Math.max(4, q.options.length) })}
@@ -947,6 +978,7 @@
     const L = A ? A.live : { logins: {} };
     const teamOpts = [['', '（未所属）'], ...C.teams.map((t) => [t.id, t.name])];
     const teams = C.teams.map((t, i) => `<tr><td><input data-bind="teams.${i}.name" value="${esc(t.name)}"></td><td><input data-bind="teams.${i}.unit" value="${esc(t.unit || '')}" placeholder="LION など"></td>
+      <td><select data-bind="teams.${i}.division">${DIV_OPTS.map(([v, l]) => `<option value="${v}" ${(t.division || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input type="color" data-bind="teams.${i}.color" value="${esc(t.color || '#888888')}"></td>
       <td><select data-bind="teams.${i}.leaderId"><option value="">（なし）</option>${C.participants.filter((p) => p.teamId === t.id).map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
       <td class="mono">${C.participants.filter((p) => p.teamId === t.id).length}人</td><td>${opBtns('teams', i, { dup: false })}</td></tr>`).join('');
@@ -965,7 +997,7 @@
           <button class="btn xs" data-pa="regenToken" data-pid="${esc(p.id)}" title="QRを無効化して再発行">QR再発行</button> <button class="btn xs red" data-op="del" data-path="participants" data-i="${i}">✕</button></td></tr>`;
     }).join('');
     return `<h1>参加者・チーム <small>名簿はスプレッドシートから貼り付けで一括登録できます</small></h1>
-      <div class="box"><h2>チーム（部隊）</h2><table class="t"><tr><th>チーム名</th><th>部隊コード</th><th>色</th><th>回答代表者</th><th>人数</th><th></th></tr>${teams}</table>
+      <div class="box"><h2>チーム（部隊）</h2><table class="t"><tr><th>チーム名</th><th>部隊コード</th><th>事業部</th><th>色</th><th>回答代表者</th><th>人数</th><th></th></tr>${teams}</table>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-op="add" data-path="teams" data-tpl="team">＋ チーム追加</button>
         <span class="muted" style="font-size:12px">回答の確定：${C.meta.teamSubmit === 'leader' ? '代表者のみ' : 'チームの誰でも'}（設定タブで変更）</span></div></div>
       <div class="box"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">参加者（${C.participants.length}人）</h2>
@@ -992,7 +1024,8 @@
     if (e.target.closest('[data-roster]')) {
       modal(`<h2>名簿インポート</h2><p class="muted" style="font-size:12px;line-height:1.7">Googleスプレッドシートのセル範囲をコピーしてそのまま貼り付けてください。<br>
         <b>行形式</b>：チーム, 氏名, 役割（「子供」を含むと子供扱い・「司会」は役職に反映）, 競技参加（「ー」は対象外）＝「チーム構成」シートの形式<br>
-        <b>列形式</b>：1行目がチーム名、その下に氏名＝「企画まとめ（本番）」シートのチーム欄の形式</p>
+        <b>列形式</b>：1行目がチーム名、その下に氏名＝「企画まとめ（本番）」シートのチーム欄の形式<br>
+        <b>事業部</b>（行形式のみ・任意）：5列目に CR／Alliance（アライアンス）／HR を書くと、そのチームの事業部になります（①②の問題が事業部別に出ます）</p>
         <textarea id="ro-text" rows="12" style="width:100%"></textarea>
         <div class="row" style="margin-top:10px"><select id="ro-layout"><option value="rows">行形式</option><option value="columns">列形式</option></select>
           <select id="ro-mode"><option value="replace">参加者とチームを置き換え</option><option value="append">追加</option></select><span class="grow"></span>

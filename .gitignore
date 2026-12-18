@@ -1,5 +1,5 @@
 node_modules/
-data/
+/data/
 media/*
 !media/README.md
 .DS_Store

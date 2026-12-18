@@ -202,15 +202,70 @@
           <div class="badges"><span class="badge gold">${g.scope === 'team' ? 'チーム戦' : '個人戦'}</span>
             <span class="badge">${g.mode === 'rush' ? 'スピード回答' : g.mode === 'sheet' ? 'まとめて回答' : `全${g.questionCount}問`}</span>
             ${g.timeLimit ? `<span class="badge">制限時間 ${Z.fmtTime(g.timeLimit)}</span>` : ''}</div>
+          ${stepsHTML(g)}
+          ${refHTML(g)}
         </div>
         <div class="rules panel anim-up" style="animation-delay:.2s"><h3>MISSION RULES</h3>
           <ol>${(g.rules || []).map((r, i) => `<li style="animation-delay:${0.4 + i * 0.12}s">${esc(r)}</li>`).join('')}</ol></div>
       </div>`;
     }
-    if (g.phase === 'memory' && g.memory) return renderMemory(g);
+    if (g.phase === 'memory' && g.memory) return g.memory.grid ? renderBoard(g) : renderMemory(g);
+    if (g.phase === 'review' && g.review) return renderReview(g);
+    // 事業部ごとに別問題を同時進行：会場画面は時計と手順だけ（問題・答えは映さない）
+    if (g.divisional && ['play', 'closed', 'reveal'].includes(g.phase)) return renderClockOnly(g);
     if (g.mode === 'rush') return renderRush(g);
     if (g.mode === 'sheet') return renderSheet(g);
     return renderHost(g);
+  }
+
+  // 手順（説明→捜索→答え など）。今の手順を強調
+  function stepIndex(g) {
+    const st = g.steps || [];
+    return st.findIndex((x) => (x.phases && x.phases.includes(g.phase))
+      || (x.q !== undefined && g.qIndex === x.q && !['intro', 'result'].includes(g.phase))
+      || (x.set !== undefined && g.sets && g.sets.index === x.set && !['intro', 'result'].includes(g.phase)));
+  }
+  function stepsHTML(g, big = false) {
+    const st = g.steps || [];
+    if (!st.length) return '';
+    const cur = stepIndex(g);
+    return `<div class="steps ${big ? 'big' : ''}">${st.map((x, i) => `<div class="step ${i === cur ? 'now' : i < cur ? 'done' : ''}"><span class="n">${i + 1}</span><span class="lb">${esc(x.label)}</span><span class="sec">${Z.fmtTime(x.sec || 0)}</span></div>`).join('<span class="arrow">▶</span>')}</div>`;
+  }
+  const refHTML = (g) => (g.ref ? `<div class="ref-code">REF ${esc(g.ref)}</div>` : '');
+
+  function renderClockOnly(g) {
+    const divs = (g.divisions || []).map((d) => (d === 'Alliance' ? 'アライアンス' : d)).join('・');
+    const msg = g.phase === 'play' ? (g.mode === 'rush' ? 'スマホに出る問題に答えよう' : 'スマホで右の絵の違いをタップしよう')
+      : g.phase === 'closed' ? 'TIME UP ・ 集計中' : '答え合わせ';
+    return `<div class="clock-only">
+      <div class="co-div">${esc(divs)} 同時進行 ・ 問題は各自のスマホに表示</div>
+      <div class="co-clock" data-bigclock>--:--</div>
+      <div class="co-msg">${esc(msg)}</div>
+      ${stepsHTML(g, true)}
+      ${refHTML(g)}
+    </div>`;
+  }
+
+  // 記憶ゲームの盤面（5行×6列・名前のみ・折り返し禁止）
+  function renderBoard(g) {
+    const grid = g.memory.grid || [];
+    const cols = Math.max(1, ...grid.map((r) => r.length));
+    return `<div class="board-wrap">
+      <div class="board-head"><span class="badge red">記憶タイム</span><span class="set-no">SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</span><span class="muted">名前と場所を覚えろ！</span></div>
+      <div class="board" style="grid-template-columns:repeat(${cols},1fr)">${grid.flatMap((r, ri) => r.map((name, ci) => `<div class="cell" style="animation-delay:${(ri * cols + ci) * 0.02}s">${esc(name)}</div>`)).join('')}</div>
+    </div>`;
+  }
+
+  // 記憶ゲームの答え合わせ（セットの10問をまとめて表示）
+  function renderReview(g) {
+    const rows = g.review.map((q, i) => {
+      const st = q.stats || { counts: [], subjects: {} };
+      const total = Object.keys(st.subjects || {}).length;
+      const ok = Object.values(st.subjects || {}).filter((r) => r.correct).length;
+      return `<div class="rv-row panel" style="animation-delay:${i * 0.06}s"><span class="q-num">Q${i + 1}</span><span class="rv-q">${esc(q.prompt)}</span>
+        <span class="rv-a">${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}</span><span class="rv-c">${ok}/${total}</span></div>`;
+    }).join('');
+    return `<div class="review"><div class="board-head"><span class="badge gold">答え合わせ</span><span class="set-no">SET ${g.sets.index + 1} / ${g.sets.count}</span></div><div class="rv-list">${rows}</div></div>`;
   }
 
   function renderMemory(g) {
@@ -261,8 +316,8 @@
         : `${Z.avatar(P(sid))}<span>${esc(subjName(g, sid))}</span>`).join('') : '<span class="muted">正解者なし</span>'}</div>`;
     }
     return `<div class="q-wrap">
-      <div class="q-head anim-up"><div class="q-num">Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span></div><div class="q-prompt">${esc(q.prompt)}</div></div>
-      ${q.hasKidCard && !reveal ? '<div><span class="kid-banner">👀 子供エージェントのジェスチャーをよく見て！</span></div>' : ''}
+      <div class="q-head anim-up"><div class="q-num">${g.sets && g.sets.qInSet ? `<small class="muted">SET ${g.sets.index + 1}/${g.sets.count}</small> Q${g.sets.qInSet}<span class="muted">/${g.sets.size}</span>` : `Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span>`}</div><div class="q-prompt">${esc(q.prompt)}</div></div>
+      ${q.hasKidCard && !reveal ? '<div><span class="kid-banner">👀 演者のジェスチャーをよく見て！</span></div>' : ''}
       <div class="q-body">
         ${q.type === 'tap' ? tapPairHTML(q, stats, reveal) : `${q.image ? `<div class="q-image" style="background-image:url('${esc(q.image)}')"></div>` : ''}${q.type === 'text' ? `<div class="center-col"><div class="sub-title">${reveal ? esc(q.answer) : 'スマホに答えを入力'}</div></div>` : optionsHTML(q, stats, reveal)}`}
       </div>
@@ -394,10 +449,10 @@
   function renderResults(g) {
     const rows = g.results || [];
     const ev = (g.unlockEvidence || []).map((id) => V.evidence.find((e) => e.id === id)).filter(Boolean);
-    const isTap = g.mode === 'sheet' && (g.questions || []).some((q) => q.type === 'tap');
+    const isTap = g.mode === 'sheet' && (g.hasTap || (g.questions || []).some((q) => q.type === 'tap'));
     const list = rows.slice(0, 10).map((r, i) => {
       const name = subjName(g, r.subject);
-      const sub = g.mode === 'rush' ? `正解 ${r.correct}` : isTap ? `発見 ${r.partial}` : `正解 ${r.correct}/${g.questionCount}`;
+      const sub = g.mode === 'rush' ? `正解 ${r.correct}` : g.totalPoints ? `正解 ${r.correct}/${g.questionCount}` : isTap ? `発見 ${r.partial}` : `正解 ${r.correct}/${g.questionCount}`;
       return `<div class="res-row panel ${r.rank === 1 ? 'top1' : ''}" style="--team:${esc(subjColor(g, r.subject))};animation-delay:${(rows.length - i) * 0.12}s">
         <span class="rk">${r.rank}</span>${g.scope === 'team' ? '' : Z.avatar(P(r.subject))}<span>${esc(name)} <span class="sub">${esc(sub)}</span></span><span class="sc">+${r.coins} COIN</span></div>`;
     }).join('') || '<div class="muted" style="font-size:30px">回答がありませんでした</div>';
@@ -405,6 +460,7 @@
       <div class="res-list"><div class="code-label" style="margin-bottom:10px">RESULT</div>${list}</div>
       <div class="res-side">
         <div class="big-title" style="font-size:80px">MISSION<br>CLEAR</div>
+        ${refHTML(g)}
         ${ev.length ? `<div class="panel" style="padding:24px"><div class="code-label" style="font-size:22px">EVIDENCE ACQUIRED</div>${ev.map((e) => `<div style="font-size:30px;font-weight:800;margin-top:10px"><span class="gold mono">${esc(e.id)}</span> ${esc(e.title)}</div><div class="muted" style="font-size:22px">${esc(e.detail)}</div>`).join('')}</div>` : ''}
       </div>
     </div>`;
@@ -707,6 +763,12 @@
       if (bc.textContent !== txt) bc.textContent = txt;
     }
     const ts = Z.timerState(V.timer);
+    const big = document.querySelector('[data-bigclock]');
+    if (big) {
+      const txt = ts ? Z.fmtTime(ts.remaining) : (V.game && V.game.phase === 'play' ? '--:--' : '0:00');
+      if (big.textContent !== txt) big.textContent = txt;
+      big.classList.toggle('danger', !!ts && ts.remaining <= 10);
+    }
     const timer = $('#timer');
     const cd = $('#countdown');
     if (!ts) {

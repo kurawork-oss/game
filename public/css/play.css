@@ -167,3 +167,16 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 #fxLayer .fx.ng { color: var(--danger); }
 #fxLayer .fx.evo { font-size: 26px; text-align: center; background: rgba(10,19,34,.95); padding: 24px; border-radius: 20px; border: 2px solid var(--gold); color: var(--text); max-width: 86vw; }
 #fxLayer .fx.evo .pic { width: 160px; height: 160px; margin: 0 auto 10px; }
+
+/* 記憶ゲームの盤面（縦画面でも1マス1行・折り返し禁止） */
+.board-grid { display: grid; gap: 3px; margin: 8px -10px; }
+.board-grid .bc { white-space: nowrap; overflow: hidden; text-overflow: clip; text-align: center; font-weight: 800; font-size: min(2.5vw, 22px); letter-spacing: -.06em;
+  padding: 10px 0; border-radius: 6px; background: #0b1628; border: 1px solid var(--line); }
+.ref-line { font-family: var(--mono, monospace); font-size: 12px; letter-spacing: .15em; color: var(--muted); margin-top: 10px; text-align: center; }
+/* 答え合わせ */
+.rv { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.rv .mk { font-size: 22px; font-weight: 900; width: 26px; text-align: center; }
+.rv .mk.ok { color: var(--ok); } .rv .mk.ng { color: var(--danger); }
+.rv-b { flex: 1; min-width: 0; }
+.rv-q { font-size: 13px; line-height: 1.5; }
+.rv-a { font-size: 14px; font-weight: 800; margin-top: 2px; }
