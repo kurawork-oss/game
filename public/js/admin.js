@@ -19,6 +19,10 @@
 
   const TYPE_LABEL = { lobby: 'ログイン待機', story: 'ストーリー', vs: 'VS演出', game: 'ゲーム', evidence: '証拠ファイル', ranking: 'ランキング', awards: '表彰', break: '休憩・幕間', ending: 'エンディング' };
   const S = Z.sched;
+  // 差し替えできる効果音（会場画面で鳴る音）
+  const SOUND_KEYS = [['start', 'スタート（ゲーム開始・記憶タイム開始）'], ['question', '出題'], ['close', '締切'], ['timeup', 'タイムアップ'],
+    ['reveal', '正解発表・答え合わせ'], ['fanfare', '結果発表'], ['tick', '残り5秒のカウント'], ['entry', '参加者の参戦'], ['evidence', '証拠入手'], ['notice', '通知・提出']];
+  const soundTable = (base, cur, note) => `<table class="t"><tr><th style="width:38%">鳴るタイミング</th><th>音声ファイル（${note}）</th></tr>${SOUND_KEYS.map(([k, label]) => `<tr><td>${label}</td><td>${F('', `${base}.${k}`, 'media', { kind: 'audio', ph: (cur && cur[k]) || '内蔵の音' })}</td></tr>`).join('')}</table>`;
   const DIV_OPTS = [['', '（未設定）'], ['CR', 'CR'], ['Alliance', 'アライアンス'], ['HR', 'HR']];
   const divLabel = (d) => (DIV_OPTS.find((o) => o[0] === d) || [d, d])[1];
   const divisional = (g) => g.mode !== 'host' || g.questions.some((q) => q.division);
@@ -360,6 +364,10 @@
     parts.push(grp('進行', `<button class="btn" data-live="prev">◀ 前のシーン</button>
       ${L.paused ? '<button class="btn green" data-live="resume">▶ 再開</button>' : '<button class="btn" data-live="pause">⏸ 一時停止</button>'}
       <span class="muted" style="font-size:11px">ショートカット：→ 次へ ／ P 一時停止</span>`));
+    if (L.sceneAuto) {
+      parts.push(grp('自動進行', `<span data-sceneauto class="mono"><b>-</b></span><span class="muted" style="font-size:12px">後に自動で次のシーンへ</span>
+        <button class="btn sm" data-live="autoCancel">自動進行を止める</button>`));
+    }
     if (L.timer) {
       parts.push(grp('タイマー', `<button class="btn" data-live="extend" data-sec="10">+10秒</button><button class="btn" data-live="extend" data-sec="30">+30秒</button>
         <button class="btn" data-live="extend" data-sec="60">+1分</button><button class="btn" data-live="extend" data-sec="-10">-10秒</button><button class="btn red" data-live="stopTimer">タイマー停止</button>`));
@@ -543,6 +551,7 @@
       case 'prev': if (confirm('前のシーンに戻りますか？')) await act('prev'); break;
       case 'pause': await act('pause'); break;
       case 'resume': await act('resume'); break;
+      case 'autoCancel': await act('autoCancel'); break;
       case 'extend': await act('extend', { sec: Number(b.dataset.sec) }); break;
       case 'stopTimer': if (confirm('タイマーを停止しますか？（時間切れ処理は行われません）')) await act('stopTimer'); break;
       case 'do': await act('do', { id: b.dataset.id }); break;
@@ -634,6 +643,11 @@
     if (n - (renderLive._listAt || 0) > 2000) { renderLive._listAt = n; setSafe($('#lv-scenes'), scenesListHTML()); }
     const ec = document.querySelector('[data-clock=event] b');
     if (ec) ec.textContent = L.eventStartedAt ? fmtMS((n - L.eventStartedAt) / 1000) : '未開始';
+    const sa = document.querySelector('[data-sceneauto] b');
+    if (sa && L.sceneAuto) {
+      const a = L.sceneAuto;
+      sa.textContent = fmtMS(Math.max(0, (a.paused ? a.remaining : a.at - n) / 1000)) + (a.paused ? '（停止中）' : '');
+    }
     const tm = document.querySelector('[data-timer] b');
     if (tm) {
       const ts = Z.timerState(L.timer);
@@ -731,7 +745,9 @@
     const bgmHelp = '空欄＝継続 / none＝停止 / ファイル名＝再生';
     const common = `${F('ID（表示用コード）', p + '.code')}${F('タイトル', p + '.title')}${F('種類', p + '.type', 'select', { options: Object.entries(TYPE_LABEL), rerender: true })}${F('予定尺（秒）', p + '.duration', 'number', { help: fmtMS(s.duration || 0) })}
       ${F('固定開始時刻（任意）', p + '.fixedStart', 'text', { ph: '例 19:00', help: '空欄＝前のシーンの直後に開始' })}${F('担当', p + '.staff', 'text', { ph: '例 司会A・音響B' })}
-      ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}<div></div>
+      ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}
+      ${F('背景画像（このシーンだけ）', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝ゲームの背景 → 全体の背景' })}
+      ${s.type !== 'game' ? F('○秒後に自動で次へ', p + '.autoNextSec', 'number', { help: '0＝しない。例：曲に合わせて起動 → 35秒後に VO1 へ' }) : '<div></div>'}<div></div>
       ${F('進行メモ（司会・スタッフ向け。進行タイマーに表示）', p + '.note', 'textarea', { cls: 'span-all', rows: 2, ph: '例：動画終了後、司会が「それでは任務開始！」で次へ' })}`;
     let extra = '';
     switch (s.type) {
@@ -814,6 +830,9 @@
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>
       <h3>ストーリー連動</h3><div class="grid g2">${F('結果発表で公開する証拠', p + '.unlockEvidence', 'ids', { options: evOptions() })}
         ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}</div>
+      <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
+        <div class="span3 muted" style="font-size:12px;align-self:end">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">効果音の差し替え（このゲームだけ）${Object.values(g.sounds || {}).filter(Boolean).length ? ` ・ ${Object.values(g.sounds).filter(Boolean).length}件` : ''}</summary>${soundTable(p + '.sounds', (C.design && C.design.sounds) || {}, '空欄＝全体の設定')}</details>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>
         ${g.memory && g.memory.sets ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('解説時間（秒）', p + '.memory.reviewTime', 'number')}${F('スマホにも盤面を表示', p + '.memory.onPhones', 'check')}${F('1問の制限時間（秒）', p + '.questionTime', 'number')}</div>
           <div class="muted" style="font-size:12px;margin:8px 0">盤面セット：「本番」にチェックした盤面を上から順に出題します（予備と入れ替えるときはチェックを付け替え）。各盤面の設問は下の問題一覧で「盤面」を指定。</div>
@@ -1354,6 +1373,12 @@
     const required = [];
     C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: 'video' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'audio' }); });
     C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: 'video' }); });
+    const soundLabel = (k) => (SOUND_KEYS.find((x) => x[0] === k) || [k, k])[1];
+    if (C.design.bgImage) required.push({ file: C.design.bgImage, where: '背景（全体）', kind: 'image' });
+    C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });
+    C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
+    Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
+    C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));
     const have = new Set(MEDIA.map((m) => m.file));
     const missing = required.filter((r) => !have.has(r.file) && !/^(https?:)?\//.test(r.file)).length;
     const req = required.map((r) => `<tr><td>${KIND_LABEL[r.kind]}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td>
@@ -1514,7 +1539,8 @@
           スタッフ用パスワード：<b class="mono gold" style="font-size:16px">${esc(INFO.staffPassword || '')}</b>
           <div class="muted" style="font-size:12px">司会・スタッフにはこのパスワードを伝えてください（運営画面には入れません）。固定したい場合は環境変数 STAFF_PASSWORD。</div></div></div></div>
       <div class="box"><h2>デザイン</h2><div class="grid g6">${F('背景', 'design.bg', 'color')}${F('パネル', 'design.panel', 'color')}${F('ゴールド', 'design.gold', 'color')}${F('アクセント', 'design.accent', 'color')}${F('警告', 'design.danger', 'color')}${F('文字', 'design.text', 'color')}
-        ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）' })}</div></div>
+        ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像（全体）', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）', help: 'ゲーム・シーンごとの背景はそれぞれの編集画面で' })}</div></div>
+      <div class="box"><h2>効果音（全体）</h2><p class="muted" style="font-size:12px">会場画面で自動で鳴る音を、好きな音声ファイルに差し替えます。空欄の音は内蔵の電子音が鳴ります。ゲームごとの差し替えは「ゲーム管理」で。</p>${soundTable('design.sounds', {}, '空欄＝内蔵の音')}</div>
       <div class="grid g2"><div class="box"><h2>バックアップ</h2><div class="row"><a class="btn" href="/api/export/backup.json?key=${encodeURIComponent(pw)}">💾 全データをダウンロード</a>
           <label class="btn">📂 バックアップから復元<input type="file" id="restoreIn" accept="application/json" hidden></label></div>
           <p class="muted" style="font-size:12px">復元すると企画データ（ゲーム・タイムライン・参加者など）が置き換わります。本番の進行状態は保持されます。</p></div>

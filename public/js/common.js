@@ -194,9 +194,12 @@
     drum: () => { for (let i = 0; i < 16; i++) tone(90 + (i % 2) * 20, i * 0.08, 0.07, 'triangle', 0.2); tone(523, 1.3, 0.6, 'square', 0.12); },
   };
   Z.SFX_NAMES = { start: 'スタート', question: '出題', close: '締切', reveal: '正解発表', correct: '正解', wrong: '不正解', fanfare: 'ファンファーレ', timeup: 'タイムアップ', alarm: '警報', entry: '参戦', evidence: '証拠入手', notice: '通知', drum: 'ドラムロール' };
+  // 効果音の差し替え（運営画面で設定した音声ファイル。name → URL）
+  Z.SFX_FILES = {};
   Z.playSfx = (name, file) => {
-    if (file) {
-      const a = new Audio('/media/' + encodeURIComponent(file));
+    const url = file ? '/media/' + encodeURIComponent(file) : Z.SFX_FILES[name];
+    if (url) {
+      const a = new Audio(url);
       a.play().catch(() => {});
       return;
     }

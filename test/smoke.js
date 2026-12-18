@@ -298,6 +298,45 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(/公開/.test(admin.state.admin.nextAction.label));
   console.log('✓ WANTED 段階公開');
 
+  // ---------- 演出：○秒後に自動で次へ・背景画像・効果音の差し替え ----------
+  {
+    const orig = { scenes: admin.state.content.scenes, games: admin.state.content.games, design: admin.state.content.design };
+    const save = async (key, value) => { const r2 = await admin.call('admin:action', { type: 'saveContent', key, value }); assert.ok(r2.ok, r2.error); await sleep(80); };
+    const scenes = JSON.parse(JSON.stringify(orig.scenes));
+    const games = JSON.parse(JSON.stringify(orig.games));
+    const i1 = scenes.findIndex((x) => x.id === 's01');
+    scenes[i1].autoNextSec = 1;
+    scenes[i1].bgImage = '/assets/livant/CR_left.png';
+    games.find((g) => g.id === 'g_toy').bgImage = '/assets/livant/CR_right.png';
+    games.find((g) => g.id === 'g_toy').sounds = { start: '/assets/toy_start.mp3' };
+    await save('scenes', scenes);
+    await save('games', games);
+    await save('design', { ...orig.design, bgImage: '', sounds: { start: '/assets/all_start.mp3', question: '/assets/all_q.mp3', close: 'missing.mp3' } });
+    const view = () => P.p07.state.view;
+    await act('goto', { index: i1 });
+    assert.strictEqual(view().design.bgImageUrl, '/assets/livant/CR_left.png', 'scene background');
+    assert.ok(admin.state.admin.live.sceneAuto, 'auto-advance armed');
+    await act('pause');
+    await sleep(1400);
+    assert.strictEqual(admin.state.admin.live.sceneIndex, i1, 'paused: no auto-advance');
+    await act('resume');
+    await waitFor(() => admin.state.admin.live.sceneIndex === i1 + 1, 'auto-advanced after resume', 3000);
+    assert.strictEqual(view().design.bgImageUrl, '', 'no background on the next scene');
+    assert.deepStrictEqual(view().sounds, { start: '/assets/all_start.mp3', question: '/assets/all_q.mp3' }, 'missing files are not used');
+    await act('goto', { index: sceneIdx('g_toy') });
+    assert.strictEqual(view().design.bgImageUrl, '/assets/livant/CR_right.png', 'game background');
+    assert.strictEqual(view().sounds.start, '/assets/toy_start.mp3', 'game sound overrides the global one');
+    assert.strictEqual(view().sounds.question, '/assets/all_q.mp3');
+    await act('goto', { index: i1 });
+    await act('autoCancel');
+    await sleep(1400);
+    assert.strictEqual(admin.state.admin.live.sceneIndex, i1, 'cancelled auto-advance');
+    await save('scenes', orig.scenes);
+    await save('games', orig.games);
+    await save('design', orig.design);
+    console.log('✓ 演出（○秒後に自動で次へ・一時停止で止まる・背景画像・効果音の差し替え）');
+  }
+
   // ---------- 再起動しても状態が残る ----------
   const snapshot = JSON.stringify(admin.state.admin.scores.individual);
   for (const s of Object.values(P)) s.close();
