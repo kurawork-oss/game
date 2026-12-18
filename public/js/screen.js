@@ -43,6 +43,7 @@
     const first = !V;
     V = v;
     Z.applyDesign(v.design);
+    Z.SFX_FILES = v.sounds || {};
     if (first) lastFxId = v.fx ? v.fx.id : 0;
     render();
     handleFx();

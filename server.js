@@ -572,13 +572,14 @@ function adminAction(a) {
     case 'goto': engine.gotoScene(Number(a.index)); return {};
     case 'prev': engine.gotoScene(L.sceneIndex - 1); return {};
     case 'pause':
-      L.paused = true; engine.pauseTimer();
+      L.paused = true; engine.pauseTimer(); engine.pauseSceneAuto();
       L.video = { ...L.video, cmd: 'pause', cmdId: L.video.cmdId + 1 };
       engine.changed(); return {};
     case 'resume':
-      L.paused = false; engine.resumeTimer();
+      L.paused = false; engine.resumeTimer(); engine.resumeSceneAuto();
       if (L.video.state === 'playing') L.video = { ...L.video, cmd: 'resume', cmdId: L.video.cmdId + 1 };
       engine.changed(); return {};
+    case 'autoCancel': engine.cancelSceneAuto(); engine.changed(); return {};
     case 'extend': return engine.extendTimer(Number(a.sec) || 30) ? (engine.changed(), {}) : { error: 'タイマーが動いていません' };
     case 'stopTimer': engine.clearTimer(); engine.changed(); return {};
     case 'reopen': return engine.reopen(Number(a.sec) || 30) ? {} : { error: '締切状態のときのみ再開できます' };
