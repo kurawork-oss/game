@@ -646,15 +646,50 @@
     entryBusy = true;
     const t = T(p.teamId) || {};
     const el = $('#entry');
-    el.innerHTML = `<div class="entry-band" style="--team:${esc(t.color || '#c9a45c')}"></div>
-      <div class="entry-content">${Z.avatar(p)}<div class="entry-text">
-        <div class="e-agent">AGENT ${esc(p.agentId || '')}</div><div class="e-name">${esc(p.name)}</div>
-        <div class="e-team">${esc(t.unit || '')} ／ ${esc(t.name || '')}</div><div class="e-join">参戦！</div></div></div>`;
-    el.classList.remove('hidden');
-    if (unlocked && !preview) Z.playSfx('entry');
-    const dur = entryQueue.length > 3 ? 1600 : 2600;
+    // 待ち行列が長いときは短縮版（全体を 0.6 倍の速さで）
+    const k = entryQueue.length > 3 ? 0.6 : 1;
+    const name = String(p.name || '');
+    const nameSize = Math.round(Math.min(190, (880 / Math.max(1, name.length)) * 1.05));
+    const fig = p.photo
+      ? `<img src="${esc(p.photo)}" alt="">`
+      : `<div class="ss-noimg">${p.avatar ? esc(p.avatar) : esc(Z.initial(p))}</div>`;
+    // 墨の筆跡（左端はかすれた筆の筋）
+    let streaks = '';
+    for (let i = 0; i < 22; i++) {
+      const y = 20 + i * 24 + Math.round(Math.random() * 8);
+      const x = Math.round(Math.random() * 380);
+      const h = 6 + Math.round(Math.random() * 16);
+      streaks += `<rect x="${x}" y="${y}" width="${700 - x}" height="${h}" rx="${h / 2}"/>`;
+    }
+    el.className = 'ss' + (k < 1 ? ' quick' : '');
+    el.style.setProperty('--team', t.color || '#c9a45c');
+    el.style.setProperty('--k', k);
+    el.innerHTML = `<div class="ss-shake">
+        <div class="ss-bg"${p.photo ? ` style="background-image:url('${esc(p.photo)}')"` : ''}></div><div class="ss-tint"></div>
+        <svg class="ss-ink" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs><filter id="ssInkF" x="-5%" y="-20%" width="110%" height="140%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.0035 0.09" numOctaves="3" seed="${Math.floor(Math.random() * 90)}"/>
+            <feDisplacementMap in="SourceGraphic" scale="46"/></filter></defs>
+          <g transform="translate(60 790) rotate(-17)" filter="url(#ssInkF)" fill="#050505">
+            ${streaks}
+            <path d="M300 40 L640 0 L1100 26 L1500 6 L2000 34 L2300 0 L2340 560 L1900 536 L1400 566 L900 540 L520 556 L300 520 Z"/>
+          </g>
+        </svg>
+        <div class="ss-fig${p.photo ? '' : ' none'}">${fig}</div>
+        <div class="ss-text">
+          ${t.unit || t.name ? `<div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>` : ''}
+          <div class="ss-name" style="font-size:${nameSize}px"><span>${esc(name)}</span></div>
+          <div class="ss-join"><span>参戦!!</span></div>
+        </div>
+        <div class="ss-flash"></div>
+      </div>`;
+    // 「参戦!!」が出る瞬間に効果音
+    if (unlocked && !preview) setTimeout(() => Z.playSfx('entry'), 1150 * k);
+    const dur = 4600 * k;
+    setTimeout(() => el.classList.add('out'), dur - 350 * k);
     setTimeout(() => {
-      el.classList.add('hidden');
+      el.className = 'hidden';
+      el.innerHTML = '';
       entryBusy = false;
       setTimeout(runEntry, 150);
     }, dur);
