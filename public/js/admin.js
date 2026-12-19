@@ -1012,7 +1012,7 @@
         <td><input data-bind="participants.${i}.avatar" value="${esc(p.avatar || '')}" style="width:52px" placeholder="🦁"></td>
         <td><input data-bind="participants.${i}.photo" value="${esc(p.photo || '')}" list="dl-image" placeholder="写真（任意）" style="width:110px"></td>
         <td style="white-space:nowrap"><span class="dot ${on ? 'on' : ''}"></span> ${lg ? `${Z.clock(lg.firstAt)}${lg.avatar ? ' ' + esc(lg.avatar) : ''}` : '<span class="muted">未</span>'}</td>
-        <td style="white-space:nowrap"><button class="btn xs" data-qr="${esc(p.id)}">QR</button> <button class="btn xs" data-pa="clearLogin" data-pid="${esc(p.id)}" title="参戦演出をやり直せるようにログイン記録を消す">ログイン記録消去</button>
+        <td style="white-space:nowrap"><button class="btn xs" data-pa="entryFx" data-pid="${esc(p.id)}" title="会場画面にこの人の参戦演出を流す（ログイン記録は変わりません）">▶ 参戦</button> <button class="btn xs" data-qr="${esc(p.id)}">QR</button> <button class="btn xs" data-pa="clearLogin" data-pid="${esc(p.id)}" title="参戦演出をやり直せるようにログイン記録を消す">ログイン記録消去</button>
           <button class="btn xs" data-pa="regenToken" data-pid="${esc(p.id)}" title="QRを無効化して再発行">QR再発行</button> <button class="btn xs red" data-op="del" data-path="participants" data-i="${i}">✕</button></td></tr>`;
     }).join('');
     return `<h1>参加者・チーム <small>名簿はスプレッドシートから貼り付けで一括登録できます</small></h1>

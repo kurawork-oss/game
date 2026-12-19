@@ -646,15 +646,44 @@
     entryBusy = true;
     const t = T(p.teamId) || {};
     const el = $('#entry');
-    el.innerHTML = `<div class="entry-band" style="--team:${esc(t.color || '#c9a45c')}"></div>
-      <div class="entry-content">${Z.avatar(p)}<div class="entry-text">
-        <div class="e-agent">AGENT ${esc(p.agentId || '')}</div><div class="e-name">${esc(p.name)}</div>
-        <div class="e-team">${esc(t.unit || '')} ／ ${esc(t.name || '')}</div><div class="e-join">参戦！</div></div></div>`;
-    el.classList.remove('hidden');
-    if (unlocked && !preview) Z.playSfx('entry');
-    const dur = entryQueue.length > 3 ? 1600 : 2600;
+    // 待ち行列が長いときは短縮版（全体を 0.6 倍の速さで）
+    const k = entryQueue.length > 3 ? 0.6 : 1;
+    const name = String(p.name || '');
+    const nameSize = name.length <= 4 ? 170 : name.length <= 6 ? 140 : name.length <= 9 ? 112 : 88;
+    const fig = p.photo
+      ? `<img src="${esc(p.photo)}" alt="">`
+      : `<div class="ss-noimg">${p.avatar ? esc(p.avatar) : esc(Z.initial(p))}</div>`;
+    let sparks = '';
+    for (let i = 0; i < 26; i++) {
+      const x = Math.round(Math.random() * 100);
+      const s = (4 + Math.random() * 8).toFixed(1);
+      const d = (Math.random() * 1.6).toFixed(2);
+      const f = (2.2 + Math.random() * 2.2).toFixed(2);
+      sparks += `<i style="left:${x}%;width:${s}px;height:${s}px;--d:${d}s;--f:${f}s"></i>`;
+    }
+    el.className = 'ss' + (k < 1 ? ' quick' : '');
+    el.style.setProperty('--team', t.color || '#c9a45c');
+    el.style.setProperty('--k', k);
+    el.innerHTML = `<div class="ss-shake">
+        <div class="ss-bg"></div><div class="ss-rays"></div>
+        <div class="ss-smoke a"></div><div class="ss-smoke b"></div><div class="ss-smoke c"></div>
+        <div class="ss-stroke"></div><div class="ss-stroke two"></div>
+        <div class="ss-fig${p.photo ? '' : ' none'}">${fig}</div>
+        <div class="ss-sparks">${sparks}</div>
+        <div class="ss-text">
+          <div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>
+          <div class="ss-name" style="font-size:${nameSize}px">${esc(name)}</div>
+          <div class="ss-join"><span>参戦!!</span></div>
+        </div>
+        <div class="ss-flash"></div>
+      </div>`;
+    // 「参戦!!」が出る瞬間に効果音
+    if (unlocked && !preview) setTimeout(() => Z.playSfx('entry'), 1150 * k);
+    const dur = 4600 * k;
+    setTimeout(() => el.classList.add('out'), dur - 350 * k);
     setTimeout(() => {
-      el.classList.add('hidden');
+      el.className = 'hidden';
+      el.innerHTML = '';
       entryBusy = false;
       setTimeout(runEntry, 150);
     }, dur);

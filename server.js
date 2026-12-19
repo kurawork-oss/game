@@ -601,7 +601,8 @@ function adminAction(a) {
       engine.changed(); return {};
     case 'sfx': engine.fx('sfx', { name: a.name, file: a.file || '' }); engine.changed(); return {};
     case 'replayEntries': engine.fx('replayEntries', { order: L.loginOrder }); engine.changed(); return {};
-    case 'entryFx': engine.fx('entry', { pid: a.pid }); engine.changed(); return {};
+    // 運営画面からの試し再生。どのシーン中でも全画面の参戦演出で流す
+    case 'entryFx': engine.fx('replayEntries', { order: [a.pid] }); engine.changed(); return {};
     case 'notify':
       engine.notify({ to: a.to || 'all', text: String(a.text || '').slice(0, 500), characterId: a.characterId || '', onScreen: !!a.onScreen, kind: 'message' });
       engine.fx('notice', {});
