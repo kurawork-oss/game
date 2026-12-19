@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>ジェットブーツ</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#ffd9d2"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#3fa7ff" stroke-width="12" stroke-linecap="round" opacity=".8">
+  <line x1="70" y1="215" x2="150" y2="215"/><line x1="55" y1="275" x2="160" y2="275"/><line x1="80" y1="335" x2="150" y2="335"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M205 452 Q215 560 238 478 Q252 575 268 476 Q290 560 292 452 Z" fill="#ffb02e"/>
+  <path d="M222 455 Q232 515 241 478 Q250 525 262 458 Z" fill="#ffe14d" stroke-width="0"/>
+  <path d="M200 418 L298 418 L284 458 L214 458 Z" fill="#b8c2d0"/>
+  <path d="M212 140 L340 140 L340 292 Q430 300 462 352 Q478 380 462 404 L188 404 L188 300 Q186 200 212 140 Z" fill="#e8463c"/>
+  <path d="M182 398 L470 398 Q480 426 456 432 L182 432 Z" fill="#f6f6f6"/>
+  <rect x="198" y="120" width="156" height="40" rx="14" fill="#ffd23f"/>
+  <path d="M340 205 L298 222 M340 240 L298 257 M340 275 L305 288" fill="none" stroke="#ffffff" stroke-width="10"/>
+  <path d="M262 222 L236 290 L266 290 L248 346 L300 268 L270 268 L290 222 Z" fill="#ffd23f" stroke-width="7"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">01</text>
+</svg>

@@ -28,3 +28,36 @@ BGM 9 曲（`bgm_lobby` `opening` `bgm_toy` `bgm_kart` `bgm_gadget` `bgm_monster
 
 同梱曲は `tools/bgm/make_bgm.py` ですべて合成したもので、外部の音源は使っていません（著作権・ライセンスの心配なし）。
 作り直す場合は `npm run bgm`（Python 3 + numpy + ffmpeg が必要）。
+
+## 標準イラスト（同梱）
+
+次の画像もオリジナルで描いたものを `media-default/` に同梱しています（外部素材なし）。BGM と同じく、`media/` に同じファイル名で置くと差し替わります。
+
+| ファイル名 | 使う場所 |
+|---|---|
+| `card_jetboots.svg` `card_warpdoor.svg` `card_cloak.svg` `card_shrinklight.svg` `card_timewatch.svg` `card_mic.svg` `card_robothand.svg` `card_goggles.svg` `card_drone.svg` `card_bubblegum.svg` | MISSION 03 秘密兵器カード 10 種（子供カード・選択肢の画像） |
+| `toy_before.svg` / `toy_after.svg` | MISSION 01 間違い探しの「前」「後」（違い 5 か所は初期の正解位置と同じ） |
+
+作り直す場合は `python3 tools/art/make_cards.py` と `python3 tools/art/make_toyroom.py`。
+
+## Pixabay の素材（このフォルダにだけ置く）
+
+キャラクターと証拠ファイルの画像は Pixabay の素材を使っています。Pixabay のライセンスでは素材を**そのままの形で再配布することが禁止**されているため、Git には入れず、このフォルダ（`media/`）にだけ置きます。
+すべて [Pixabay Content License](https://pixabay.com/service/license-summary/)（無料・クレジット表記不要・商用利用可）で、各素材ページでライセンス表示を確認済みです（2026-12-19）。
+
+| ファイル名 | 使う場所 | 素材 | 作者 | 出典 |
+|---|---|---|---|---|
+| `char_commander.png` | COMMANDER | 勲章をつけた将軍（顔〜胸で切り抜き） | Clker-Free-Vector-Images | https://pixabay.com/vectors/man-person-general-military-army-37498/ |
+| `char_hayato.png` | AIハヤト | 手紙を持つ青いロボット | OpenClipart-Vectors | https://pixabay.com/vectors/letter-mail-non-human-beings-robot-1296624/ |
+| `char_kuroko_k.png` | 黒子K | 忍者 | OpenClipart-Vectors | https://pixabay.com/vectors/ninja-comic-character-funny-asian-2024214/ |
+| `char_kuroko_n.png` | 黒子N | 忍者 | CoxinhaFotos | https://pixabay.com/vectors/ninja-minimalist-hd-sword-katana-2108803/ |
+| `ev_E-01.png` | E-01 緊急招集ログ | 赤い警告灯 | OpenClipart-Vectors | https://pixabay.com/vectors/revolving-light-warning-light-alarm-1293105/ |
+| `ev_E-02.jpg` | E-02 保管庫写真 | 扉の奥の古い金庫（写真） | depaulus | https://pixabay.com/photos/closet-monastery-architecture-hdr-426388/ |
+| `ev_E-03.png` | E-03 物品移動指示書 | チェックリストのクリップボード | OpenClipart-Vectors | https://pixabay.com/vectors/checklist-task-to-do-list-plan-1295319/ |
+| `ev_E-04.png` | E-04 カート追跡記録 | 誰も乗っていないカート | OpenClipart-Vectors | https://pixabay.com/vectors/car-driving-fun-kart-racing-161385/ |
+| `ev_E-05.png` | E-05 秘密兵器ラベル | 黄色い荷札 | OpenClipart-Vectors | https://pixabay.com/vectors/tag-label-yellow-price-tag-151102/ |
+| `ev_E-06.png` | E-06 子供の目撃証言 | 吹き出し | OpenClipart-Vectors | https://pixabay.com/vectors/comments-bubbles-speech-balloon-150276/ |
+| `ev_E-07.png` | E-07 時系列の矛盾 | 掛け時計 | OpenClipart-Vectors | https://pixabay.com/vectors/clock-analog-time-watch-147257/ |
+| `ev_E-08.png` | E-08 FILE X 保管記録 | 書類フォルダ | OpenClipart-Vectors | https://pixabay.com/vectors/folder-directory-explorer-dossier-151584/ |
+
+別の PC でサーバーを動かす場合は、このフォルダごとコピーしてください。

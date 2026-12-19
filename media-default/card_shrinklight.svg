@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>縮小ライト</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#fff0b3"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<path d="M330 248 L540 170 L540 430 L330 352 Z" fill="#ffe14d" opacity=".75"/>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="76" y="262" width="200" height="76" rx="20" fill="#3fa7ff"/>
+  <rect x="120" y="282" width="56" height="36" rx="8" fill="#e8463c" stroke-width="7"/>
+  <path d="M276 250 L334 228 L334 372 L276 350 Z" fill="#b8c2d0"/>
+  <ellipse cx="334" cy="300" rx="14" ry="72" fill="#fffbe0" stroke-width="7"/>
+  <rect x="420" y="240" width="110" height="110" rx="10" fill="none" stroke-dasharray="18 14" stroke-width="7" opacity=".6"/>
+  <rect x="452" y="272" width="46" height="46" rx="6" fill="#ff7a59" stroke-width="7"/>
+</g>
+<g stroke="#23283a" stroke-width="8" stroke-linecap="round" fill="none">
+  <path d="M424 244 L446 266 M526 244 L504 266 M424 346 L446 324 M526 346 L504 324"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">04</text>
+</svg>

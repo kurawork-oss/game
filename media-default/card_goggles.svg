@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>望遠ゴーグル</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#d2f4f1"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M70 280 Q60 300 70 320 L140 320 L140 280 Z" fill="#6b4224"/>
+  <path d="M530 280 Q540 300 530 320 L460 320 L460 280 Z" fill="#6b4224"/>
+  <rect x="270" y="282" width="60" height="34" rx="12" fill="#6b4224"/>
+  <circle cx="192" cy="300" r="98" fill="#c9a45c"/>
+  <circle cx="192" cy="300" r="76" fill="#9aa6b5"/>
+  <circle cx="192" cy="300" r="56" fill="#3fa7ff"/>
+  <circle cx="192" cy="300" r="36" fill="#1f5fae" stroke-width="7"/>
+  <path d="M162 268 Q184 252 206 262" fill="none" stroke="#ffffff" stroke-width="9"/>
+  <circle cx="408" cy="300" r="98" fill="#c9a45c"/>
+  <circle cx="408" cy="300" r="76" fill="#9aa6b5"/>
+  <circle cx="408" cy="300" r="56" fill="#3fa7ff"/>
+  <circle cx="408" cy="300" r="36" fill="#1f5fae" stroke-width="7"/>
+  <path d="M378 268 Q400 252 422 262" fill="none" stroke="#ffffff" stroke-width="9"/>
+</g>
+<g stroke="#23283a" stroke-width="8" stroke-linecap="round">
+  <line x1="150" y1="150" x2="128" y2="122"/><line x1="192" y1="138" x2="192" y2="104"/><line x1="234" y1="150" x2="256" y2="122"/>
+  <line x1="366" y1="150" x2="344" y2="122"/><line x1="408" y1="138" x2="408" y2="104"/><line x1="450" y1="150" x2="472" y2="122"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">08</text>
+</svg>

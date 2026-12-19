@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>ロボットハンド</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#dfe6f0"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="80" y="456" width="140" height="44" rx="14" fill="#6b7686"/>
+  <path d="M140 462 L240 330" stroke="#6b7686" stroke-width="54"/>
+  <path d="M140 462 L240 330" fill="none"/>
+  <path d="M240 330 L380 270" stroke="#9aa6b5" stroke-width="54"/>
+  <circle cx="140" cy="462" r="30" fill="#3fa7ff"/>
+  <circle cx="240" cy="330" r="34" fill="#3fa7ff"/>
+  <rect x="368" y="226" width="64" height="92" rx="16" fill="#6b7686" transform="rotate(-23 400 272)"/>
+  <path d="M420 228 Q480 150 520 196 Q500 210 476 214 Q458 228 440 250 Z" fill="#b8c2d0"/>
+  <path d="M440 312 Q510 380 540 322 Q520 316 500 302 Q480 290 452 282 Z" fill="#b8c2d0"/>
+  <circle cx="400" cy="272" r="16" fill="#ffd23f" stroke-width="7"/>
+</g>
+<circle cx="500" cy="262" r="28" fill="#e8463c" stroke="#23283a" stroke-width="8"/>
+<path d="M486 250 Q494 242 504 244" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">07</text>
+</svg>

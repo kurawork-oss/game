@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>タイムウォッチ</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#d8f5e3"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="244" y="70" width="112" height="460" rx="30" fill="#6b4224"/>
+  <rect x="412" y="282" width="34" height="36" rx="8" fill="#c9a45c"/>
+  <circle cx="300" cy="300" r="140" fill="#c9a45c"/>
+  <circle cx="300" cy="300" r="116" fill="#ffffff" stroke-width="8"/>
+  <g stroke-width="9"><line x1="392.0" y1="300.0" x2="408.0" y2="300.0"/><line x1="300.0" y1="392.0" x2="300.0" y2="408.0"/><line x1="208.0" y1="300.0" x2="192.0" y2="300.0"/><line x1="300.0" y1="208.0" x2="300.0" y2="192.0"/></g>
+  <line x1="300" y1="300" x2="300" y2="222" stroke-width="12"/>
+  <line x1="300" y1="300" x2="360" y2="330" stroke-width="10"/>
+  <circle cx="300" cy="300" r="12" fill="#e8463c" stroke-width="6"/>
+</g>
+<g fill="none" stroke="#2f9e5b" stroke-width="16" stroke-linecap="round">
+  <path d="M150 210 A170 170 0 0 1 300 128"/>
+</g>
+<path d="M126 196 L174 186 L152 236 Z" fill="#2f9e5b" stroke="#23283a" stroke-width="6" stroke-linejoin="round"/>
+<g fill="none" stroke="#2f9e5b" stroke-width="16" stroke-linecap="round">
+  <path d="M450 390 A170 170 0 0 1 300 472"/>
+</g>
+<path d="M474 404 L426 414 L448 364 Z" fill="#2f9e5b" stroke="#23283a" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">05</text>
+</svg>

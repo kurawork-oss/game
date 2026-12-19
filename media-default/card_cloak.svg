@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>透明マント</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#d6f1ff"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fc8ff" stop-opacity=".95"/><stop offset="1" stop-color="#7fc8ff" stop-opacity=".15"/></linearGradient></defs>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <ellipse cx="262" cy="500" rx="30" ry="16" fill="#e8463c"/>
+  <ellipse cx="338" cy="500" rx="30" ry="16" fill="#e8463c"/>
+  <path d="M300 92 Q382 96 392 196 Q470 300 482 466 Q450 446 420 474 Q390 446 360 476 Q330 448 300 478 Q270 448 240 476 Q210 446 180 474 Q150 446 118 466 Q130 300 208 196 Q218 96 300 92 Z" fill="url(#fade)" stroke-dasharray="26 18"/>
+  <ellipse cx="300" cy="176" rx="58" ry="50" fill="#1d2633"/>
+  <circle cx="280" cy="176" r="11" fill="#ffffff" stroke-width="0"/>
+  <circle cx="320" cy="176" r="11" fill="#ffffff" stroke-width="0"/>
+  <circle cx="300" cy="248" r="20" fill="#ffd23f" stroke-width="8"/>
+</g>
+<g fill="#ffffff" stroke="#23283a" stroke-width="6" stroke-linejoin="round">
+  <path d="M196 312 l10 24 24 10 -24 10 -10 24 -10 -24 -24 -10 24 -10z"/>
+  <path d="M398 336 l9 21 21 9 -21 9 -9 21 -9 -21 -21 -9 21 -9z"/>
+  <path d="M300 386 l7 16 16 7 -16 7 -7 16 -7 -16 -16 -7 16 -7z"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">03</text>
+</svg>

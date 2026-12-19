@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>ワープドア</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#e4dcff"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="190" y="100" width="220" height="380" rx="16" fill="#8a5a33"/>
+  <rect x="214" y="124" width="172" height="356" rx="8" fill="#3b1d7a"/>
+  <path d="M300 300 a12 12 0 0 1 24 0 a24 24 0 0 1 -48 0 a36 36 0 0 1 72 0 a48 48 0 0 1 -96 0 a60 60 0 0 1 120 0 a72 72 0 0 1 -144 0" fill="none" stroke="#9fd3ff" stroke-width="12"/>
+  <circle cx="300" cy="300" r="10" fill="#ffffff" stroke-width="0"/>
+  <path d="M386 124 L470 92 L470 512 L386 480 Z" fill="#c98b4e"/>
+  <circle cx="452" cy="300" r="13" fill="#ffd23f" stroke-width="7"/>
+  <rect x="172" y="474" width="256" height="26" rx="8" fill="#6b4224"/>
+</g>
+<g fill="#ffd23f" stroke="#23283a" stroke-width="6" stroke-linejoin="round">
+  <path d="M120 170 l12 28 28 12 -28 12 -12 28 -12 -28 -28 -12 28 -12z"/>
+  <path d="M150 380 l8 18 18 8 -18 8 -8 18 -8 -18 -18 -8 18 -8z"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">02</text>
+</svg>

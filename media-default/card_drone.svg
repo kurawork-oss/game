@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<title>お手紙ドローン</title>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1d6"/></radialGradient>
+</defs>
+<rect x="6" y="6" width="588" height="588" rx="54" fill="url(#bg)" stroke="#c9a45c" stroke-width="12"/>
+<circle cx="300" cy="300" r="225" fill="#dff0ff"/>
+<g fill="#ffffff" opacity=".9"><path d="M110 470 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z"/><path d="M500 110 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6z"/></g>
+<g stroke="#23283a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M150 190 L250 236 M450 190 L350 236" fill="none" stroke-width="22"/>
+  <path d="M150 190 L250 236 M450 190 L350 236" fill="none" stroke="#9aa6b5" stroke-width="10"/>
+  <ellipse cx="150" cy="150" rx="74" ry="16" fill="#cfe6ff" opacity=".9"/>
+  <line x1="150" y1="150" x2="150" y2="186"/>
+  <ellipse cx="450" cy="150" rx="74" ry="16" fill="#cfe6ff" opacity=".9"/>
+  <line x1="450" y1="150" x2="450" y2="186"/>
+  <rect x="230" y="210" width="140" height="74" rx="30" fill="#3fa7ff"/>
+  <circle cx="300" cy="248" r="18" fill="#1d2633" stroke-width="6"/>
+  <circle cx="306" cy="242" r="5" fill="#ffffff" stroke-width="0"/>
+  <path d="M262 284 L240 360 M338 284 L360 360" fill="none" stroke-width="7"/>
+  <rect x="200" y="350" width="200" height="128" rx="10" fill="#ffffff"/>
+  <path d="M202 356 L300 424 L398 356" fill="none"/>
+  <path d="M300 430 C282 412 268 430 300 456 C332 430 318 412 300 430 Z" fill="#e8463c" stroke-width="6"/>
+</g>
+<g stroke="#23283a" stroke-width="7" stroke-linecap="round" opacity=".7">
+  <line x1="80" y1="250" x2="120" y2="250"/><line x1="480" y1="250" x2="520" y2="250"/>
+</g>
+<circle cx="66" cy="66" r="38" fill="#c9a45c" stroke="#23283a" stroke-width="6"/>
+<text x="66" y="79" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#23283a">09</text>
+</svg>
