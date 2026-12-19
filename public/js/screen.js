@@ -649,30 +649,36 @@
     // 待ち行列が長いときは短縮版（全体を 0.6 倍の速さで）
     const k = entryQueue.length > 3 ? 0.6 : 1;
     const name = String(p.name || '');
-    const nameSize = name.length <= 4 ? 170 : name.length <= 6 ? 140 : name.length <= 9 ? 112 : 88;
+    const nameSize = Math.round(Math.min(190, (880 / Math.max(1, name.length)) * 1.05));
     const fig = p.photo
       ? `<img src="${esc(p.photo)}" alt="">`
       : `<div class="ss-noimg">${p.avatar ? esc(p.avatar) : esc(Z.initial(p))}</div>`;
-    let sparks = '';
-    for (let i = 0; i < 26; i++) {
-      const x = Math.round(Math.random() * 100);
-      const s = (4 + Math.random() * 8).toFixed(1);
-      const d = (Math.random() * 1.6).toFixed(2);
-      const f = (2.2 + Math.random() * 2.2).toFixed(2);
-      sparks += `<i style="left:${x}%;width:${s}px;height:${s}px;--d:${d}s;--f:${f}s"></i>`;
+    // 墨の筆跡（左端はかすれた筆の筋）
+    let streaks = '';
+    for (let i = 0; i < 22; i++) {
+      const y = 20 + i * 24 + Math.round(Math.random() * 8);
+      const x = Math.round(Math.random() * 380);
+      const h = 6 + Math.round(Math.random() * 16);
+      streaks += `<rect x="${x}" y="${y}" width="${700 - x}" height="${h}" rx="${h / 2}"/>`;
     }
     el.className = 'ss' + (k < 1 ? ' quick' : '');
     el.style.setProperty('--team', t.color || '#c9a45c');
     el.style.setProperty('--k', k);
     el.innerHTML = `<div class="ss-shake">
-        <div class="ss-bg"></div><div class="ss-rays"></div>
-        <div class="ss-smoke a"></div><div class="ss-smoke b"></div><div class="ss-smoke c"></div>
-        <div class="ss-stroke"></div><div class="ss-stroke two"></div>
+        <div class="ss-bg"${p.photo ? ` style="background-image:url('${esc(p.photo)}')"` : ''}></div><div class="ss-tint"></div>
+        <svg class="ss-ink" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs><filter id="ssInkF" x="-5%" y="-20%" width="110%" height="140%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.0035 0.09" numOctaves="3" seed="${Math.floor(Math.random() * 90)}"/>
+            <feDisplacementMap in="SourceGraphic" scale="46"/></filter></defs>
+          <g transform="translate(60 790) rotate(-17)" filter="url(#ssInkF)" fill="#050505">
+            ${streaks}
+            <path d="M300 40 L640 0 L1100 26 L1500 6 L2000 34 L2300 0 L2340 560 L1900 536 L1400 566 L900 540 L520 556 L300 520 Z"/>
+          </g>
+        </svg>
         <div class="ss-fig${p.photo ? '' : ' none'}">${fig}</div>
-        <div class="ss-sparks">${sparks}</div>
         <div class="ss-text">
-          <div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>
-          <div class="ss-name" style="font-size:${nameSize}px">${esc(name)}</div>
+          ${t.unit || t.name ? `<div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>` : ''}
+          <div class="ss-name" style="font-size:${nameSize}px"><span>${esc(name)}</span></div>
           <div class="ss-join"><span>参戦!!</span></div>
         </div>
         <div class="ss-flash"></div>
