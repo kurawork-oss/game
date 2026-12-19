@@ -1,7 +1,10 @@
 # Auto-update to the latest version (Windows; called from start-windows.bat).
 # Downloads the latest "main" from GitHub and replaces the program files only.
-# data\ (progress, COIN, edited content) and media\ (uploaded videos/images) are kept.
+# data\ (progress, COIN, edited content) is kept. In media\ only bundled files (story videos etc.) that are
+# missing or changed are copied; uploaded videos/images are kept.
 $ErrorActionPreference = 'Stop'
+# Without this, Windows PowerShell 5.1 downloads large files very slowly (progress bar redraw)
+$ProgressPreference = 'SilentlyContinue'
 $repo = 'kurawork-oss/game'
 $branch = 'main'
 $root = Split-Path -Parent $PSScriptRoot
@@ -30,12 +33,12 @@ if ($latest -eq $current) {
   exit 0
 }
 
-Write-Host 'Downloading the new version...'
+Write-Host 'Downloading the new version... (includes the story videos, so this can take a few minutes)'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('livant-update-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   $zip = Join-Path $tmp 'update.zip'
-  Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri "https://codeload.github.com/$repo/zip/refs/heads/$branch" -OutFile $zip
+  Invoke-WebRequest -UseBasicParsing -TimeoutSec 900 -Uri "https://codeload.github.com/$repo/zip/refs/heads/$branch" -OutFile $zip
   Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'x') -Force
   $src = Get-ChildItem -Directory (Join-Path $tmp 'x') | Select-Object -First 1
   if (-not $src -or -not (Test-Path (Join-Path $src.FullName 'server.js'))) { throw 'unexpected archive' }
@@ -45,10 +48,12 @@ try {
   foreach ($f in Get-ChildItem -Path $base -Recurse -File) {
     $rel = $f.FullName.Substring($base.Length + 1)
     $top = ($rel -split '[\\/]')[0]
-    if (@('data', 'media', 'node_modules', 'bin') -contains $top) { continue }
+    if (@('data', 'node_modules', 'bin') -contains $top) { continue }
     # The running .bat file must not be replaced while cmd is reading it
     if ($rel -eq 'start-windows.bat') { continue }
     $dest = Join-Path $root $rel
+    # Bundled media (story videos etc.): copy only when missing or changed (size differs)
+    if ($top -eq 'media' -and (Test-Path -LiteralPath $dest) -and ((Get-Item -LiteralPath $dest).Length -eq $f.Length)) { continue }
     $dir = Split-Path -Parent $dest
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     Copy-Item -LiteralPath $f.FullName -Destination ($dest + '.updating') -Force
