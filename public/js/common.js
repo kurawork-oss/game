@@ -43,7 +43,20 @@
     const r = document.documentElement.style;
     const map = { bg: '--bg', panel: '--panel', gold: '--gold', accent: '--accent', danger: '--danger', text: '--text' };
     for (const [k, v] of Object.entries(map)) if (d[k]) r.setProperty(v, d[k]);
-    r.setProperty('--bg-image', d.bgImageUrl ? `url("${d.bgImageUrl}")` : 'none');
+    // 背景：画像は CSS、動画（mp4 など）は会場画面の #bgVideo で無音ループ再生
+    const bgUrl = d.bgImageUrl || '';
+    const bgIsVideo = /\.(mp4|webm|mov|m4v)$/i.test(bgUrl.split('?')[0]);
+    r.setProperty('--bg-image', bgUrl && !bgIsVideo ? `url("${bgUrl}")` : 'none');
+    r.setProperty('--bg-opacity', String((Number(d.bgOpacity) || 35) / 100));
+    const bv = document.getElementById('bgVideo');
+    if (bv) {
+      const want = bgIsVideo ? bgUrl : '';
+      if ((bv.dataset.src || '') !== want) {
+        bv.dataset.src = want;
+        if (want) { bv.src = want; bv.play().catch(() => {}); } else { bv.removeAttribute('src'); bv.load(); }
+      } else if (want && bv.paused) bv.play().catch(() => {});
+      bv.classList.toggle('hidden', !want);
+    }
     const fonts = {
       system: '"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic","Meiryo",system-ui,sans-serif',
       mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif',
