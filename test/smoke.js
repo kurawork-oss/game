@@ -424,7 +424,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   const blob = Buffer.alloc(300 * 1024);
   for (let i = 0; i < blob.length; i++) blob[i] = i % 251;
   const id = 'testupload01';
-  const put = (off, buf, name = 'V01.mp4') => fetch(`${URL}/api/upload/chunk?id=${id}&name=${encodeURIComponent(name)}&offset=${off}&total=${blob.length}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/octet-stream' }, body: buf });
+  const put = (off, buf, name = 'vol1.mp4') => fetch(`${URL}/api/upload/chunk?id=${id}&name=${encodeURIComponent(name)}&offset=${off}&total=${blob.length}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/octet-stream' }, body: buf });
   let res = await put(0, blob.subarray(0, 100 * 1024));
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), { done: false, size: 100 * 1024 });
@@ -437,10 +437,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual((await res.json()).size, 200 * 1024);
   res = await put(200 * 1024, blob.subarray(200 * 1024));
   const fin = await res.json();
-  assert.ok(fin.done && fin.file === 'V01.mp4');
-  const served = Buffer.from(await fetch(`${URL}/media/V01.mp4`).then((x) => x.arrayBuffer()));
+  assert.ok(fin.done && fin.file === 'vol1.mp4');
+  const served = Buffer.from(await fetch(`${URL}/media/vol1.mp4`).then((x) => x.arrayBuffer()));
   assert.ok(served.equals(blob), 'アップロードした内容と一致');
-  const ranged = await fetch(`${URL}/media/V01.mp4`, { headers: { Range: 'bytes=0-99' } });
+  const ranged = await fetch(`${URL}/media/vol1.mp4`, { headers: { Range: 'bytes=0-99' } });
   assert.strictEqual(ranged.status, 206, '動画の途中再生（Range）に対応');
   await waitFor(() => admin3.state.admin && admin3.state.admin.sceneMedia.some((m) => m.video === true), 'scene video now exists');
   // 拡張子が対応外・認証なしは拒否
@@ -450,9 +450,9 @@ const waitFor = async (fn, label, ms = 4000) => {
   const storage = await fetch(`${URL}/api/storage`, { headers: H }).then((x) => x.json());
   assert.ok(storage.count >= 1 && storage.used >= blob.length);
   // 名前変更で使用箇所（タイムラインの動画指定）も更新される
-  const refsBefore = admin3.state.content.scenes.filter((s) => s.video === 'V01.mp4').length;
+  const refsBefore = admin3.state.content.scenes.filter((s) => s.video === 'vol1.mp4').length;
   assert.ok(refsBefore >= 1);
-  const rn = await fetch(`${URL}/api/media/rename`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'V01.mp4', to: '緊急招集.mp4' }) }).then((x) => x.json());
+  const rn = await fetch(`${URL}/api/media/rename`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'vol1.mp4', to: '緊急招集.mp4' }) }).then((x) => x.json());
   assert.ok(rn.ok && rn.refs === refsBefore);
   await waitFor(() => admin3.state.content.scenes.some((s) => s.video === '緊急招集.mp4'), 'refs renamed');
   assert.strictEqual((await fetch(`${URL}/media/${encodeURIComponent('緊急招集.mp4')}`)).status, 200);
@@ -472,6 +472,51 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(pick('INF |  https://seasonal-deck-organisms-sf.trycloudflare.com  |'), 'https://seasonal-deck-organisms-sf.trycloudflare.com');
   assert.strictEqual(pick('ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp'), null);
   console.log('✓ インターネット公開（公開URLの読み取り）');
+
+  // ---------- ストーリー動画（同梱）と、保存済みタイムラインの初期値の更新 ----------
+  {
+    const { seedContent, LEGACY_SCENE_DEFAULTS } = require('../lib/seed');
+    const seed = seedContent();
+    const byId = Object.fromEntries(seed.scenes.map((s) => [s.id, s]));
+    for (const n of [2, 3, 4, 5, 6]) {
+      const f = `vol${n}.mp4`;
+      assert.ok(fs.statSync(path.join(__dirname, '..', 'media', f)).size > 1e6, `${f} が同梱されている`);
+      assert.ok(seed.scenes.some((s) => s.video === f), `${f} がタイムラインで使われている`);
+    }
+    // 動画はゲームとゲームの間：Vol.4 は MISSION 04 の直前、Vol.6 は FINAL MISSION のあと
+    const order = seed.scenes.map((s) => s.video || s.gameId || s.id);
+    const at = (x) => order.indexOf(x);
+    assert.ok(at('g_toy') < at('vol2.mp4') && at('vol2.mp4') === at('g_kart') - 1);
+    assert.ok(at('g_kart') < at('vol3.mp4') && at('vol3.mp4') === at('g_gesture') - 1);
+    assert.ok(at('g_gesture') < at('vol4.mp4') && at('vol4.mp4') === at('g_monster') - 1);
+    assert.ok(at('g_monster') < at('vol5.mp4') && at('vol5.mp4') < at('g_filex') && at('g_filex') < at('vol6.mp4'));
+
+    // 以前の初期値のまま保存されたデータ → 新しい初期値に。書き換えた項目と、旧名の動画を置いている場合はそのまま
+    const TMP2 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-upgrade-'));
+    const old = seedContent();
+    for (const s of old.scenes) Object.assign(s, JSON.parse(JSON.stringify(LEGACY_SCENE_DEFAULTS[s.id] || {})));
+    old.scenes.find((s) => s.id === 's07').title = '運営が付けた名前';
+    fs.writeFileSync(path.join(TMP2, 'content.json'), JSON.stringify(old));
+    fs.mkdirSync(path.join(TMP2, 'media'));
+    fs.writeFileSync(path.join(TMP2, 'media', 'V06.mp4'), 'x');
+    const r = require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      process.stdout.write(JSON.stringify(new Store().content.scenes));`],
+    { env: { ...process.env, DATA_DIR: TMP2, MEDIA_DIR: path.join(TMP2, 'media') }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const up = Object.fromEntries(JSON.parse(r.stdout).map((s) => [s.id, s]));
+    for (const id of ['s02', 's05', 's11', 's16', 's20']) {
+      for (const k of Object.keys(LEGACY_SCENE_DEFAULTS[id])) assert.deepStrictEqual(up[id][k], byId[id][k], `${id}.${k} が新しい初期値になる`);
+    }
+    assert.strictEqual(up.s07.title, '運営が付けた名前', '書き換えた項目はそのまま');
+    assert.strictEqual(up.s07.video, 'vol3.mp4');
+    assert.strictEqual(up.s13.video, 'V06.mp4', '旧名の動画を置いているならそのまま');
+    assert.strictEqual(up.s13.title, byId.s13.title);
+    const saved = JSON.parse(fs.readFileSync(path.join(TMP2, 'content.json'), 'utf8'));
+    assert.strictEqual(saved.scenes.find((s) => s.id === 's11').video, 'vol4.mp4', '更新した内容が保存される');
+    fs.rmSync(TMP2, { recursive: true, force: true });
+    console.log('✓ ストーリー動画 Vol.2〜6（同梱・配置・保存済みデータの更新）');
+  }
 
   console.log('\nALL TESTS PASSED');
   process.exit(0);
