@@ -5,7 +5,8 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
   background: radial-gradient(ellipse at 50% 30%, #13284a 0%, var(--bg) 60%, #050a14 100%);
   overflow: hidden; color: var(--text);
 }
-.bg-layer { position: absolute; inset: 0; background: var(--bg-image) center / cover no-repeat; opacity: .35; }
+.bg-layer { position: absolute; inset: 0; background: var(--bg-image) center / cover no-repeat; opacity: var(--bg-opacity, .35); }
+.bg-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bg-grid {
   position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(rgba(63,167,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(63,167,255,.06) 1px, transparent 1px);

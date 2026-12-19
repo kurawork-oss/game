@@ -131,8 +131,8 @@
   }
 
   function updateDatalists() {
-    for (const kind of ['video', 'audio', 'image']) {
-      $('#dl-' + kind).innerHTML = MEDIA.filter((m) => m.kind === kind).map((m) => `<option value="${esc(m.file)}">`).join('');
+    for (const kind of ['video', 'audio', 'image', 'visual']) {
+      $('#dl-' + kind).innerHTML = MEDIA.filter((m) => kindMatch(kind, m.kind)).map((m) => `<option value="${esc(m.file)}">`).join('');
     }
   }
 
@@ -746,7 +746,8 @@
     const common = `${F('ID（表示用コード）', p + '.code')}${F('タイトル', p + '.title')}${F('種類', p + '.type', 'select', { options: Object.entries(TYPE_LABEL), rerender: true })}${F('予定尺（秒）', p + '.duration', 'number', { help: fmtMS(s.duration || 0) })}
       ${F('固定開始時刻（任意）', p + '.fixedStart', 'text', { ph: '例 19:00', help: '空欄＝前のシーンの直後に開始' })}${F('担当', p + '.staff', 'text', { ph: '例 司会A・音響B' })}
       ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}
-      ${F('背景画像（このシーンだけ）', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝ゲームの背景 → 全体の背景' })}
+      ${F('背景（画像・動画）このシーンだけ', p + '.bgImage', 'media', { kind: 'visual', ph: '（任意）', help: '空欄＝ゲームの背景 → 全体の背景。動画は音なしでくり返し再生' })}
+      ${F('背景の濃さ（%）', p + '.bgOpacity', 'number', { help: '0＝ゲーム／全体の設定。100＝はっきり' })}
       ${s.type !== 'game' ? F('○秒後に自動で次へ', p + '.autoNextSec', 'number', { help: '0＝しない。例：曲に合わせて起動 → 35秒後に VO1 へ' }) : '<div></div>'}<div></div>
       ${F('進行メモ（司会・スタッフ向け。進行タイマーに表示）', p + '.note', 'textarea', { cls: 'span-all', rows: 2, ph: '例：動画終了後、司会が「それでは任務開始！」で次へ' })}`;
     let extra = '';
@@ -830,8 +831,9 @@
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>
       <h3>ストーリー連動</h3><div class="grid g2">${F('結果発表で公開する証拠', p + '.unlockEvidence', 'ids', { options: evOptions() })}
         ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}</div>
-      <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
-        <div class="span3 muted" style="font-size:12px;align-self:end">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
+      <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('ゲーム中の背景（画像・動画）', p + '.bgImage', 'media', { kind: 'visual', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）。動画は音なしでくり返し再生' })}
+        ${F('背景の濃さ（%）', p + '.bgOpacity', 'number', { help: '0＝全体の設定（初期 35）。100＝はっきり' })}
+        <div class="span2 muted" style="font-size:12px;align-self:end">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">効果音の差し替え（このゲームだけ）${Object.values(g.sounds || {}).filter(Boolean).length ? ` ・ ${Object.values(g.sounds).filter(Boolean).length}件` : ''}</summary>${soundTable(p + '.sounds', (C.design && C.design.sounds) || {}, '空欄＝全体の設定')}</details>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>
         ${g.memory && g.memory.sets ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('解説時間（秒）', p + '.memory.reviewTime', 'number')}${F('スマホにも盤面を表示', p + '.memory.onPhones', 'check')}${F('1問の制限時間（秒）', p + '.questionTime', 'number')}</div>
@@ -1186,8 +1188,11 @@
   // 映像・画像・音声（メディアライブラリ）
   // =========================================================
   const KIND_EXT = { video: ['.mp4', '.webm', '.mov', '.m4v'], audio: ['.mp3', '.wav', '.m4a', '.ogg', '.aac'], image: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] };
-  const KIND_LABEL = { video: '動画', audio: '音声', image: '画像' };
+  const KIND_LABEL = { video: '動画', audio: '音声', image: '画像', visual: '画像・動画' };
   const KIND_ACCEPT = { video: 'video/*,.mp4,.webm,.mov,.m4v', audio: 'audio/*,.mp3,.wav,.m4a,.ogg,.aac', image: 'image/*,.png,.jpg,.jpeg,.gif,.webp,.svg' };
+  KIND_ACCEPT.visual = KIND_ACCEPT.image + ',' + KIND_ACCEPT.video;
+  // visual＝画像と動画のどちらでもよい欄（背景など）
+  const kindMatch = (want, k) => (want === 'visual' ? k === 'image' || k === 'video' : k === want);
   const extOf = (f) => { const m = /\.[^.]+$/.exec(String(f || '')); return m ? m[0].toLowerCase() : ''; };
   const kindOfFile = (f) => Object.keys(KIND_EXT).find((k) => KIND_EXT[k].includes(extOf(f))) || '';
   const safeFileName = (n) => String(n || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/^\.+/, '');
@@ -1200,10 +1205,11 @@
   function usageMap() {
     const map = new Map();
     const add = (f, label) => { if (!f || typeof f !== 'string' || f === 'none') return; if (!map.has(f)) map.set(f, []); const a = map.get(f); if (!a.includes(label)) a.push(label); };
-    C.scenes.forEach((s, i) => { add(s.video, `進行${i + 1}「${s.title}」動画`); add(s.bgm, `進行${i + 1}「${s.title}」BGM`); });
+    C.scenes.forEach((s, i) => { add(s.video, `進行${i + 1}「${s.title}」動画`); add(s.bgm, `進行${i + 1}「${s.title}」BGM`); add(s.bgImage, `進行${i + 1}「${s.title}」背景`); });
     C.games.forEach((g) => {
       add(g.introVideo, `${g.title} ルール説明動画`);
       add(g.bgm, `${g.title} BGM`);
+      add(g.bgImage, `${g.title} 背景`);
       (g.questions || []).forEach((q, qi) => {
         add(q.image, `${g.title} Q${qi + 1} 画像`);
         add(q.image2, `${g.title} Q${qi + 1} 画像（後）`);
@@ -1215,7 +1221,7 @@
     C.evidence.forEach((e) => add(e.image, `証拠 ${e.id}`));
     C.monsters.forEach((m) => add(m.image, `モンスター「${m.name}」`));
     C.participants.forEach((p) => add(p.photo, `参加者「${p.name}」`));
-    add(C.design.bgImage, '背景画像');
+    add(C.design.bgImage, '背景（全体）');
     (C.sfx || []).forEach((x) => add(x.file, `効果音「${x.name}」`));
     return map;
   }
@@ -1318,7 +1324,7 @@
     for (const file of Array.from(files || [])) {
       const k = kindOfFile(file.name);
       if (!k) { Z.toast(`${file.name}：対応していない形式です`, 'error'); continue; }
-      if (kind && k !== kind) { Z.toast(`${file.name}：${KIND_LABEL[kind]}ファイルを選んでください`, 'error'); continue; }
+      if (kind && !kindMatch(kind, k)) { Z.toast(`${file.name}：${KIND_LABEL[kind]}ファイルを選んでください`, 'error'); continue; }
       if (!file.size) { Z.toast(`${file.name}：空のファイルです`, 'error'); continue; }
       let name = safeFileName(file.name);
       if (forceName) {
@@ -1374,9 +1380,10 @@
     C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: 'video' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'audio' }); });
     C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: 'video' }); });
     const soundLabel = (k) => (SOUND_KEYS.find((x) => x[0] === k) || [k, k])[1];
-    if (C.design.bgImage) required.push({ file: C.design.bgImage, where: '背景（全体）', kind: 'image' });
-    C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });
-    C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
+    const bgKind = (f) => kindOfFile(f) || 'image';
+    if (C.design.bgImage) required.push({ file: C.design.bgImage, where: '背景（全体）', kind: bgKind(C.design.bgImage) });
+    C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: bgKind(s.bgImage) }); });
+    C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: bgKind(g.bgImage) }); });
     Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
     C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));
     const have = new Set(MEDIA.map((m) => m.file));
@@ -1450,7 +1457,7 @@
       wrap.className = 'media-field';
       input.parentNode.insertBefore(wrap, input);
       wrap.appendChild(input);
-      if (kind === 'image') {
+      if (kind === 'image' || kind === 'visual') {
         const th = document.createElement('span');
         th.className = 'mf-thumb';
         const upd = () => { const v = input.value.trim(); th.style.backgroundImage = v && kindOfFile(v) === 'image' ? `url("${mediaSrc(v)}")` : ''; th.classList.toggle('empty', !v); };
@@ -1472,7 +1479,7 @@
     const { kind, input } = picker;
     const q = (picker.q || '').toLowerCase();
     const usage = usageMap();
-    const list = MEDIA.filter((m) => m.kind === kind && (!q || m.file.toLowerCase().includes(q)));
+    const list = MEDIA.filter((m) => kindMatch(kind, m.kind) && (!q || m.file.toLowerCase().includes(q)));
     return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">${KIND_LABEL[kind] || ''}を選ぶ <small class="muted" style="font-weight:400;font-size:12px">現在：${esc(input.value || '（なし）')}</small></h2>
         <input id="pk-q" placeholder="ファイル名で検索" value="${esc(picker.q || '')}" style="width:180px"><button class="btn" data-close>閉じる</button></div>
       <div class="media-drop" id="pk-drop" style="padding:14px">ここにドラッグ＆ドロップ、または <label class="btn sm primary">⬆ アップロードして使う<input type="file" hidden accept="${KIND_ACCEPT[kind] || ''}" id="pk-file"></label>
@@ -1539,7 +1546,7 @@
           スタッフ用パスワード：<b class="mono gold" style="font-size:16px">${esc(INFO.staffPassword || '')}</b>
           <div class="muted" style="font-size:12px">司会・スタッフにはこのパスワードを伝えてください（運営画面には入れません）。固定したい場合は環境変数 STAFF_PASSWORD。</div></div></div></div>
       <div class="box"><h2>デザイン</h2><div class="grid g6">${F('背景', 'design.bg', 'color')}${F('パネル', 'design.panel', 'color')}${F('ゴールド', 'design.gold', 'color')}${F('アクセント', 'design.accent', 'color')}${F('警告', 'design.danger', 'color')}${F('文字', 'design.text', 'color')}
-        ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像（全体）', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）', help: 'ゲーム・シーンごとの背景はそれぞれの編集画面で' })}</div></div>
+        ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景（全体・画像／動画）', 'design.bgImage', 'media', { kind: 'visual', ph: '（任意）', help: 'ゲーム・シーンごとの背景はそれぞれの編集画面で' })}${F('背景の濃さ（%）', 'design.bgOpacity', 'number', { help: '初期 35。100＝はっきり' })}</div></div>
       <div class="box"><h2>効果音（全体）</h2><p class="muted" style="font-size:12px">会場画面で自動で鳴る音を、好きな音声ファイルに差し替えます。空欄の音は内蔵の電子音が鳴ります。ゲームごとの差し替えは「ゲーム管理」で。</p>${soundTable('design.sounds', {}, '空欄＝内蔵の音')}</div>
       <div class="grid g2"><div class="box"><h2>バックアップ</h2><div class="row"><a class="btn" href="/api/export/backup.json?key=${encodeURIComponent(pw)}">💾 全データをダウンロード</a>
           <label class="btn">📂 バックアップから復元<input type="file" id="restoreIn" accept="application/json" hidden></label></div>
