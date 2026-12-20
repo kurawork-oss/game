@@ -96,9 +96,37 @@
     }
     updateSlots();
     renderNavigator();
+    syncBgVideo();
     const miss = s && s.videoMissing && !preview ? `VIDEO ${s.video} 未配置` : '';
     setHTML($('#missingBadge'), esc(miss));
     $('#missingBadge').classList.toggle('hidden', !miss);
+  }
+
+  // ミッション中の背景動画（音なし・くり返し）。ストーリー動画を流している間は止める
+  let bgvUrl = '';
+  let bgvOffTimer = null;
+  function syncBgVideo() {
+    const el = $('#bgVideo');
+    if (!el) return;
+    const b = V.bgVideo && !videoVisible ? V.bgVideo : null;
+    const url = b ? b.url : '';
+    $('#stage').classList.toggle('has-bgv', !!url);
+    if (b) document.documentElement.style.setProperty('--bgv-op', String(b.opacity));
+    if (url !== bgvUrl) {
+      bgvUrl = url;
+      clearTimeout(bgvOffTimer);
+      if (url) {
+        if (el.getAttribute('src') !== url) el.src = url;
+        el.classList.remove('off');
+        const pr = el.play(); if (pr && pr.catch) pr.catch(() => {});
+      } else {
+        el.classList.add('off');
+        // フェードアウトしてから止める（次の場面の動画とかぶらないように）
+        bgvOffTimer = setTimeout(() => { if (!bgvUrl) { el.pause(); el.removeAttribute('src'); el.load(); } }, 900);
+      }
+    } else if (url && el.paused) {
+      const pr = el.play(); if (pr && pr.catch) pr.catch(() => {});
+    }
   }
 
   function renderScene() {

@@ -900,6 +900,7 @@
       ${F('固定開始時刻（任意）', p + '.fixedStart', 'text', { ph: '例 19:00', help: '空欄＝前のシーンの直後に開始' })}${F('担当', p + '.staff', 'text', { ph: '例 司会A・音響B' })}
       ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}
       ${F('背景画像（このシーンだけ）', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝ゲームの背景 → 全体の背景' })}
+      ${F('背景動画（このシーンだけ）', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）', help: '音なしでくり返し。空欄＝ゲームの背景動画' })}
       ${s.type !== 'game' ? F('○秒後に自動で次へ', p + '.autoNextSec', 'number', { help: '0＝しない。例：曲に合わせて起動 → 35秒後に VO1 へ' }) : '<div></div>'}
       ${i > 0 ? F('この場面の前で自動進行を止める', p + '.manualStart', 'check', { help: '運営が「はじめる」を押すまで待つ（例：最終ランキング）' }) : '<div></div>'}
       ${F('進行メモ（司会・スタッフ向け。進行タイマーに表示）', p + '.note', 'textarea', { cls: 'span-all', rows: 2, ph: '例：動画終了後、司会が「それでは任務開始！」で次へ' })}`;
@@ -994,7 +995,10 @@
       <h3>ストーリー連動</h3><div class="grid g2">${F('結果発表で公開する証拠', p + '.unlockEvidence', 'ids', { options: evOptions() })}
         ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}</div>
       <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
-        <div class="span3 muted" style="font-size:12px;align-self:end">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
+        ${F('会場画面の背景動画', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_toy.mp4', help: '音なしでくり返し流し、上にタイマーを重ねます' })}
+        ${F('背景動画を流すとき', p + '.bgVideoWhen', 'select', { options: [['play', 'ゲーム中（説明・結果発表は除く）'], ['all', 'このゲームの間ずっと']] })}
+        ${F('背景動画の明るさ', p + '.bgVideoOpacity', 'number', { step: 0.05, help: '0.1〜1（既定 0.75）。文字が読みにくければ下げる' })}
+        <div class="span-all muted" style="font-size:12px">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">効果音の差し替え（このゲームだけ）${Object.values(g.sounds || {}).filter(Boolean).length ? ` ・ ${Object.values(g.sounds).filter(Boolean).length}件` : ''}</summary>${soundTable(p + '.sounds', (C.design && C.design.sounds) || {}, '空欄＝全体の設定')}</details>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>
         ${g.memory && g.memory.sets ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('解説時間（秒）', p + '.memory.reviewTime', 'number')}${F('スマホにも盤面を表示', p + '.memory.onPhones', 'check')}${F('1問の制限時間（秒）', p + '.questionTime', 'number')}</div>
@@ -1380,6 +1384,8 @@
     C.monsters.forEach((m) => add(m.image, `モンスター「${m.name}」`));
     C.participants.forEach((p) => add(p.photo, `参加者「${p.name}」`));
     add(C.design.bgImage, '背景画像');
+    C.games.forEach((g) => add(g.bgVideo, `${g.title} 背景動画`));
+    C.scenes.forEach((s) => add(s.bgVideo, `${s.title} 背景動画`));
     (C.sfx || []).forEach((x) => add(x.file, `効果音「${x.name}」`));
     return map;
   }
@@ -1570,6 +1576,8 @@
     if (C.design.bgImage) required.push({ file: C.design.bgImage, where: '背景（全体）', kind: 'image' });
     C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });
     C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
+    C.games.forEach((g) => { if (g.bgVideo) required.push({ file: g.bgVideo, where: g.title + '（背景動画）', kind: 'video' }); });
+    C.scenes.forEach((s) => { if (s.bgVideo) required.push({ file: s.bgVideo, where: s.title + '（背景動画）', kind: 'video' }); });
     Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
     C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));
     return required.filter((r) => !/^(https?:)?\//.test(r.file));
