@@ -39,6 +39,90 @@
     };
   }
 
+  // ---------------------------------------------------------
+  // 応援スタンプ（スマホから）と紙吹雪
+  // ---------------------------------------------------------
+  let lastPop = 0;
+  socket.on('cheer', (c) => {
+    const layer = $('#cheers');
+    if (!layer || !c || layer.childElementCount >= 45 || document.hidden) return;
+    const el = document.createElement('div');
+    el.className = 'cheer';
+    // 画面の左右の端（レーン）を上っていく。まん中のランキングや問題には重ならない
+    const right = Math.random() < 0.5;
+    el.style.left = `${right ? 93.4 + Math.random() * 2.6 : 4 + Math.random() * 2.6}%`;
+    el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 50)}px`);
+    el.style.setProperty('--dur', `${(3.2 + Math.random() * 1.3).toFixed(2)}s`);
+    el.style.setProperty('--team', c.color || '#4fc8ec');
+    el.innerHTML = `<span class="ce">${esc(c.e)}</span><span class="cn">${esc(c.name)}</span>`;
+    el.addEventListener('animationend', () => el.remove());
+    layer.appendChild(el);
+    const now = Date.now();
+    if (unlocked && !preview && now - lastPop > 180) { lastPop = now; Z.playSfx('pop'); }
+  });
+
+  // 紙吹雪（canvas）。強さ＝粒の数。数秒で自然に消える
+  let confettiParts = [];
+  let confettiRun = false;
+  const CONFETTI_COLORS = ['#f2c55c', '#4fc8ec', '#ff5c6c', '#7ee081', '#ffffff', '#c78bff', '#ff9f43'];
+  function confetti(n = 220, from = 'top') {
+    if (V && V.meta && V.meta.confetti === false) return;
+    const cv = $('#confetti');
+    if (!cv) return;
+    for (let i = 0; i < n; i++) {
+      const side = from === 'sides' ? (i % 2 ? 1 : 0) : null;
+      confettiParts.push({
+        x: side === null ? Math.random() * 1920 : side ? 1940 : -20,
+        y: side === null ? -20 - Math.random() * 300 : 700 + Math.random() * 200,
+        vx: side === null ? (Math.random() - 0.5) * 6 : (side ? -1 : 1) * (8 + Math.random() * 10),
+        vy: side === null ? 2 + Math.random() * 4 : -(14 + Math.random() * 10),
+        w: 10 + Math.random() * 12, h: 6 + Math.random() * 8, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+        c: CONFETTI_COLORS[i % CONFETTI_COLORS.length], life: 0,
+      });
+    }
+    if (confettiParts.length > 900) confettiParts = confettiParts.slice(-900);
+    if (!confettiRun) { confettiRun = true; requestAnimationFrame(confettiStep); }
+  }
+  function confettiStep() {
+    const cv = $('#confetti');
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    confettiParts = confettiParts.filter((p) => p.y < 1140 && p.life < 600);
+    for (const p of confettiParts) {
+      p.life += 1;
+      p.vy = Math.min(p.vy + 0.18, 7);
+      p.vx *= 0.99;
+      p.x += p.vx + Math.sin((p.life + p.w) / 12) * 0.8;
+      p.y += p.vy;
+      p.r += p.vr;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.r);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.life / 9)));
+      ctx.restore();
+    }
+    if (confettiParts.length) requestAnimationFrame(confettiStep);
+    else { confettiRun = false; ctx.clearRect(0, 0, cv.width, cv.height); }
+  }
+  // いつ紙吹雪を出すか：ランキングで1位が出た瞬間・表彰式・エンディング（同じ場面で1回ずつ）
+  const confettiDone = new Set();
+  function confettiCheck() {
+    const s = V.scene;
+    if (!s || preview) return;
+    const fire = (key, n, from) => { if (confettiDone.has(key)) return; confettiDone.add(key); confetti(n, from); };
+    if (s.type === 'ranking') {
+      const type = s.rankingType || 'individual';
+      const list = type === 'team' ? V.scores.teams : type === 'junior' ? V.scores.junior : V.scores.individual;
+      const n = Number(s.topN) > 0 ? Math.min(Number(s.topN), list.length) : list.length;
+      const fromBottom = s.revealOrder === 'bottom';
+      const firstShown = !s.stepReveal || (fromBottom ? V.rankReveal >= n : V.rankReveal >= 1);
+      if (n && firstShown) fire(`${V.sceneIndex}:${s.id}:rank1`, type === 'team' ? 320 : 260, 'sides');
+    } else if (s.type === 'awards') fire(`${V.sceneIndex}:${s.id}:awards`, 360, 'top');
+    else if (s.type === 'ending') fire(`${V.sceneIndex}:${s.id}:ending`, 300, 'top');
+    else confettiDone.clear();
+  }
+
   socket.on('view', (v) => {
     const first = !V;
     V = v;
@@ -97,6 +181,7 @@
     updateSlots();
     renderNavigator();
     syncBgVideo();
+    confettiCheck();
     const miss = s && s.videoMissing && !preview ? `VIDEO ${s.video} 未配置` : '';
     setHTML($('#missingBadge'), esc(miss));
     $('#missingBadge').classList.toggle('hidden', !miss);

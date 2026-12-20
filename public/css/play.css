@@ -200,3 +200,27 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 
 .tap-tools .btn { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; background: rgba(79,200,236,.18); color: var(--text); border: 1px solid var(--accent); }
 .tap-tools .btn.on { background: var(--accent); color: #0a1322; }
+
+/* 応援スタンプ */
+.cheer-card h3 { text-align: center; }
+.cheer-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.cheer-btn { font-size: 30px; line-height: 1; padding: 12px 0; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: inherit;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.cheer-btn:active { transform: scale(.92); }
+.cheer-btn.sent { animation: cheerSent .5s ease-out; }
+@keyframes cheerSent { 0% { transform: scale(1); } 30% { transform: scale(1.35) translateY(-6px); background: rgba(242,197,92,.35); } 100% { transform: scale(1); } }
+
+/* 自分の WANTED ポスター */
+.my-wanted { margin: 4px auto 14px; max-width: 320px; padding: 18px 18px 14px; text-align: center; color: #3b2612; border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 40%, #f6e6c2 0%, #ead2a0 70%, #d9b97c 100%); box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 0 40px rgba(120,80,30,.35);
+  border: 2px solid #8a5a2b; font-family: Georgia, 'Times New Roman', serif; animation: mwIn .7s cubic-bezier(.2,.8,.3,1.2) both; }
+@keyframes mwIn { from { transform: rotate(-6deg) scale(.7); opacity: 0; } to { transform: rotate(-1.5deg) scale(1); opacity: 1; } }
+.my-wanted .mw-w { font-size: 46px; font-weight: 900; letter-spacing: .12em; line-height: 1; }
+.my-wanted .mw-sub1 { font-size: 11px; letter-spacing: .35em; margin: 4px 0 10px; }
+.my-wanted .mw-pic { width: 190px; height: 190px; margin: 0 auto; border: 3px solid #5a3a1a; background: #2a1b0e; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.my-wanted .mw-pic img { width: 100%; height: 100%; object-fit: cover; filter: sepia(.35) contrast(1.05); }
+.my-wanted .mw-pic span { font-size: 80px; color: #f6e6c2; }
+.my-wanted .mw-nm { font-size: 26px; font-weight: 900; margin-top: 10px; }
+.my-wanted .mw-b { font-size: 30px; font-weight: 900; color: #8b1a1a; margin: 2px 0 6px; font-family: var(--mono); }
+.my-wanted .mw-sub { font-size: 13px; font-weight: 700; }
+.my-wanted .mw-foot { margin-top: 10px; font-size: 10px; letter-spacing: .2em; opacity: .7; }

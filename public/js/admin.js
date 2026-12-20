@@ -1747,6 +1747,8 @@
       <div class="box"><h2>自動進行</h2><p class="muted" style="font-size:12px;margin-top:0">ON なら、運営が「次へ」を押さなくても最後まで進みます（最初の「ログイン待機」だけ「次へ」でスタート）。動画は終わったら次へ、ゲームはタイマー → 締切 → 正解発表 → 結果発表 → 次の場面へ。ゲームに手順の秒数（説明 45秒 など）があればその秒数を使います。</p>
         <div class="grid g6">${F('自動進行', 'meta.autoPilot', 'check')}${F('ルール説明（秒）', 'meta.auto.introSec', 'number', { help: 'ゲームに手順の秒数がないとき' })}${F('締切 → 次まで（秒）', 'meta.auto.gapSec', 'number')}
         ${F('正解発表を見せる（秒）', 'meta.auto.revealSec', 'number', { help: '1問ごと' })}${F('結果発表（秒）', 'meta.auto.resultSec', 'number', { help: 'ゲームに手順の秒数がないとき' })}${F('ランキング1人ごと（秒）', 'meta.auto.rankStepSec', 'number')}</div></div>
+      <div class="box"><h2>盛り上げ演出</h2><div class="grid g4">${F('応援スタンプ（スマホ → 会場画面）', 'meta.cheers', 'check', { help: 'ロビー・ランキング・表彰・エンディング、ゲームの説明と結果発表の間に、スマホの 🔥👏 が会場画面に飛ぶ' })}
+        ${F('紙吹雪', 'meta.confetti', 'check', { help: 'ランキングで1位が出たとき・表彰式・エンディング' })}</div></div>
       <div class="box"><h2>デザイン</h2><div class="grid g6">${F('背景', 'design.bg', 'color')}${F('パネル', 'design.panel', 'color')}${F('ゴールド', 'design.gold', 'color')}${F('アクセント', 'design.accent', 'color')}${F('警告', 'design.danger', 'color')}${F('文字', 'design.text', 'color')}
         ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像（全体）', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）', help: 'ゲーム・シーンごとの背景はそれぞれの編集画面で' })}</div></div>
       <div class="box"><h2>効果音（全体）</h2><p class="muted" style="font-size:12px">会場画面で自動で鳴る音を、好きな音声ファイルに差し替えます。空欄の音は内蔵の電子音が鳴ります。ゲームごとの差し替えは「ゲーム管理」で。</p>${soundTable('design.sounds', {}, '空欄＝内蔵の音')}</div>

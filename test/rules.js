@@ -313,6 +313,44 @@ const waitFor = async (fn, label, ms = 4000) => {
     console.log('✓ ミッション中の背景動画（ゲーム中だけ・説明と結果発表は除く・「ずっと」・明るさ・ストーリーでは止める・ファイルがなければ流さない）');
   }
 
+  // ---------- 応援スタンプ（スマホ → 会場画面） ----------
+  {
+    const sv = client({ role: 'screen' });
+    const got = [];
+    sv.on('cheer', (c) => got.push(c));
+    await waitFor(() => sv.state.view, 'screen view');
+    await act('goto', { index: sceneIdx('g_kart') });
+    await act('resetGame', { gameId: 'g_kart' });
+    await act('next'); // スタート（回答中）
+    await waitFor(() => sv.state.view.phase === 'play' || sv.state.view.phase === 'question', 'kart play');
+    assert.strictEqual(sv.state.view.cheers, false, '回答中は応援スタンプなし');
+    let r = await P.p01.call('player:cheer', { e: '🔥' });
+    assert.ok(!r.ok, '回答中は送れない');
+    const rank = C().scenes.findIndex((x) => x.type === 'ranking');
+    await act('goto', { index: rank });
+    await waitFor(() => sv.state.view.cheers === true, 'ランキングでは応援スタンプ');
+    r = await P.p01.call('player:cheer', { e: '🔥' });
+    assert.ok(r.ok, r.error);
+    await waitFor(() => got.length === 1, '会場画面に届く');
+    assert.deepStrictEqual(got[0], { e: '🔥', name: person('p01').name, color: C().teams.find((t) => t.id === person('p01').teamId).color });
+    r = await P.p01.call('player:cheer', { e: '<b>x</b>' });
+    assert.ok(!r.ok, '決まったスタンプ以外は送れない');
+    for (let k = 0; k < 6; k++) r = await P.p02.call('player:cheer', { e: '👏' });
+    assert.ok(r.ok && r.limited, '3秒に5回まで');
+    await sleep(200);
+    assert.strictEqual(got.filter((c) => c.e === '👏').length, 5);
+    assert.ok(P.p01.state.view.cheers === true, 'スマホにも「送れる」が届く');
+    await act('saveContent', { key: 'meta', value: { ...C().meta, cheers: false } });
+    await waitFor(() => sv.state.view.cheers === false, 'OFF にできる');
+    r = await P.p07.call('player:cheer', { e: '🎉' });
+    assert.ok(!r.ok);
+    await act('saveContent', { key: 'meta', value: { ...C().meta, cheers: true } });
+    assert.strictEqual(sv.state.view.meta.confetti, true, '紙吹雪は既定で ON');
+    await act('resetGame', { gameId: 'g_kart' });
+    sv.close();
+    console.log('✓ 応援スタンプ（ランキングなどで送れる・回答中は送れない・会場画面だけに届く・連打の制限・OFF）');
+  }
+
   // ---------- リハーサル（60倍速・ダミー参加者） ----------
   for (const s of Object.values(P)) s.close();
   await sleep(200);
