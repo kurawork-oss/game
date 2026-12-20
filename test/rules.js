@@ -102,6 +102,8 @@ const waitFor = async (fn, label, ms = 4000) => {
   }
 
   await act('autoPilot', { on: false });
+  // 初期データの代表者（名簿ファイルがあるとき）はいったん外し、このテストの中で付け直して確かめる
+  for (const t of C().teams) await act('setLeader', { teamId: t.id, pid: '' });
   const sceneIdx = (gid) => C().scenes.findIndex((s) => s.gameId === gid);
   const G = (id) => C().games.find((g) => g.id === id);
   const coins = (pid) => A().scores.individual.concat(A().scores.junior).find((r) => r.pid === pid)?.coins || 0;
@@ -428,10 +430,10 @@ const waitFor = async (fn, label, ms = 4000) => {
     };
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     const roster = { participants: [
-      { team: '東京一家', name: '前田社長', role: 'adult', photo: 'data:image/png;base64,' + png.toString('base64') },
-      { team: '東京一家', name: '仲本', role: 'adult', leader: true, photo: 'しゃしん.png' },
-      { team: '東京一家', name: 'あいと', role: 'child' },
-      { team: '福岡BOYZ', name: '太田', role: 'adult', leader: true },
+      { team: '東京一家', name: '山田', role: 'adult', photo: 'data:image/png;base64,' + png.toString('base64') },
+      { team: '東京一家', name: '佐藤', role: 'adult', leader: true, photo: 'しゃしん.png' },
+      { team: '東京一家', name: 'たろう', role: 'child' },
+      { team: '福岡BOYZ', name: '鈴木', role: 'adult', leader: true },
     ] };
     const zip = makeZip([
       { name: 'LIVANT本番データ/LIVANT名簿_写真つき.json', data: JSON.stringify(roster), deflate: true },
@@ -451,10 +453,10 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(b.skipped.includes('よんでね.txt') && !b.skipped.some((x) => /^\._/.test(x)), JSON.stringify(b.skipped));
     assert.strictEqual(fs.readFileSync(path.join(TMP, 'media', 'bgm_test2.mp3')).length, 3000);
     assert.ok(!fs.readdirSync(path.join(TMP, 'media')).some((f) => /\.zip$/.test(f)), 'zip 自体は残さない');
-    await waitFor(() => C().participants.length === 4 && C().participants.some((p) => p.name === '仲本'), 'bundle roster');
-    const naka = C().participants.find((p) => p.name === '仲本');
+    await waitFor(() => C().participants.length === 4 && C().participants.some((p) => p.name === '佐藤'), 'bundle roster');
+    const naka = C().participants.find((p) => p.name === '佐藤');
     assert.strictEqual(naka.photo, 'しゃしん.png', '名簿の写真をファイル名で指定');
-    assert.ok(/^agent-.+\.png$/.test(C().participants.find((p) => p.name === '前田社長').photo));
+    assert.ok(/^agent-.+\.png$/.test(C().participants.find((p) => p.name === '山田').photo));
     assert.strictEqual(C().teams.find((t) => t.name === '東京一家').leaderId, naka.id, '代表者');
     // 本番の進行中（ロビー以外の場面）は、名簿は読み込まない（その場で変えた代表者などが元に戻らないように）。ファイルは読み込む
     await act('goto', { index: 2 });
@@ -479,6 +481,126 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(/zip/.test((await bad2.json()).error));
     assert.strictEqual(C().participants.length, 4);
     console.log('✓ 本番データ一式（.zip）：名簿・写真・代表者・BGM・画像をまとめて読み込み（Mac・Windows の zip・不要なファイルは読み込まない・本番中は名簿を読まない・壊れた zip は何も変えない）');
+  }
+
+  // ---------- 本番の名簿ファイル（lib/data/roster.json。GitHub には置かない）を保存済みのデータに入れる ----------
+  {
+    const { realRoster } = require('../lib/seed');
+    const RD = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-rosterfile-'));
+    const names = [['tA', '一郎', 'adult'], ['tA', '二郎', 'adult'], ['tA', '三郎', 'adult', true], ['tA', '花子', 'adult'], ['tA', 'こども1', 'child'], ['tA', 'あかちゃん1', 'child', false, false],
+      ['tB', '四郎', 'adult'], ['tB', '五郎', 'adult', true], ['tB', '六郎', 'adult'], ['tB', 'こども2', 'child'],
+      ['tC', '七子', 'adult'], ['tC', '八子', 'adult', true], ['tC', '九子', 'adult'], ['tC', '十子', 'adult'], ['tC', 'こども3', 'child'], ['tC', 'あかちゃん2', 'child', false, false]];
+    const rosterFile = path.join(RD, 'roster.json');
+    fs.writeFileSync(rosterFile, JSON.stringify({ participants: names.map(([teamId, name, role, leader, competing], i) => {
+      const id = 'p' + String(i + 1).padStart(2, '0');
+      return { id, teamId, name, role, competing: competing !== false, ...(leader ? { leader: true } : {}), ...(role === 'adult' ? { photo: `member-${id}.webp` } : {}) };
+    }) }));
+    const prevEnv = process.env.ROSTER_FILE;
+    process.env.ROSTER_FILE = path.join(RD, 'none.json');
+    assert.strictEqual(realRoster(), null, '名簿ファイルがなければ使わない');
+    process.env.ROSTER_FILE = rosterFile;
+    const R = realRoster();
+    assert.strictEqual(R.length, 16);
+    assert.deepStrictEqual(R.filter((r) => r.leader).map((r) => r.name), ['三郎', '五郎', '八子']);
+    const seeded = seedContent();
+    assert.deepStrictEqual(seeded.participants.map((p) => p.name), R.map((r) => r.name), '名簿ファイルがあれば初期データの参加者になる');
+    assert.deepStrictEqual(seeded.teams.map((t) => (seeded.participants.find((p) => p.id === t.leaderId) || {}).name), ['三郎', '五郎', '八子'], '初期データの代表者');
+    const leaderNames = (c) => c.teams.map((t) => (c.participants.find((p) => p.id === t.leaderId) || {}).name || '');
+    // 以前の版で保存したデータ（サンプルの名簿・代表者なし）を、この版の Store で読み込む
+    const load = (dir, content, live, env = {}) => {
+      fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'content.json'), JSON.stringify(content));
+      if (live) fs.writeFileSync(path.join(dir, 'live.json'), JSON.stringify(live));
+      const r = require('child_process').spawnSync(process.execPath, ['-e', `
+        const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+        process.stdout.write(JSON.stringify(new Store().content));`],
+      { env: { ...process.env, DATA_DIR: dir, MEDIA_DIR: path.join(dir, 'media'), ...env }, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout);
+    };
+    const files = R.filter((r) => r.photo).map((r) => r.photo);
+    const putMedia = (dir, list) => { fs.mkdirSync(path.join(dir, 'media'), { recursive: true }); for (const f of list) fs.writeFileSync(path.join(dir, 'media', f), 'img'); };
+    const legacy = () => {
+      process.env.ROSTER_FILE = path.join(RD, 'none.json');
+      const c = seedContent();
+      process.env.ROSTER_FILE = rosterFile;
+      assert.strictEqual(c.participants[0].name, 'エージェントA1', '名簿ファイルがなければサンプル');
+      c.participants.forEach((p, i) => { p.token = 'tok' + i; p.avatar = '🦊'; });
+      c.upgradesApplied = ['2026-12-20-hayato-kart-start', '2026-12-20-rules-60min'];
+      return c;
+    };
+
+    // 0) 名簿ファイルがまだない → 何も変えず、あとで置かれたら入れる
+    const D0 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    let c = load(D0, legacy(), null, { ROSTER_FILE: path.join(RD, 'none.json') });
+    assert.strictEqual(c.participants[0].name, 'エージェントA1');
+    assert.ok(!c.upgradesApplied.includes('2026-12-21-real-roster'), '名簿ファイルが置かれるまで待つ');
+    c = load(D0, c);
+    assert.strictEqual(c.participants[0].name, '一郎', '置かれたあとの起動で入る');
+
+    // 1) サンプルの名簿 → 本番の名簿に入れ替わる（ID・ログインの鍵・エージェント番号は引き継ぐ）
+    const D1 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    putMedia(D1, files);
+    const before = legacy();
+    c = load(D1, before, { sceneIndex: 4, sceneStartedAt: Date.now() - 2 * 86400000 });
+    assert.deepStrictEqual(c.participants.map((p) => p.name), R.map((r) => r.name), '本番の名前');
+    assert.deepStrictEqual(c.participants.map((p) => p.id), before.participants.map((p) => p.id), 'ID はそのまま');
+    assert.deepStrictEqual(c.participants.map((p) => p.token), before.participants.map((p) => p.token), 'ログインの鍵はそのまま');
+    assert.deepStrictEqual(c.participants.map((p) => p.agentId), before.participants.map((p) => p.agentId));
+    assert.deepStrictEqual(c.participants.map((p) => p.role + (p.competing ? '' : '-nc')), R.map((r) => r.role + (r.competing ? '' : '-nc')), '大人・子供・競技対象');
+    assert.deepStrictEqual(c.participants.map((p) => p.photo), R.map((r) => r.photo), 'キャラ画像');
+    assert.ok(c.participants.every((p) => p.avatar === ''), 'サンプルの人のアバターは引き継がない');
+    assert.deepStrictEqual(leaderNames(c), ['三郎', '五郎', '八子'], '代表者');
+    assert.deepStrictEqual(c.teams.map((t) => t.name), ['東京一家', '福岡BOYZ', 'AAガールズ']);
+    assert.ok(c.upgradesApplied.includes('2026-12-21-real-roster'));
+    // 1回だけ：そのあと運営画面で名前を直しても、次の起動で戻らない
+    c.participants[0].name = '一郎さん';
+    c = load(D1, c);
+    assert.strictEqual(c.participants[0].name, '一郎さん', '直した名前はそのまま');
+
+    // 2) 名簿ファイルを読み込み済み（写真は agent-LV-001.webp など）→ 人はそのまま。写真のない人・代表者のないチームだけ埋める
+    const D2 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    putMedia(D2, files.concat('agent-LV-001.webp'));
+    const imported = legacy();
+    imported.participants.forEach((p, i) => { p.name = R[i].name; p.id = 'px' + i; p.photo = i === 0 ? 'agent-LV-001.webp' : ''; });
+    imported.participants.push({ id: 'pnew', token: 'tnew', agentId: 'LV-017', name: '追加した人', teamId: 'tB', role: 'adult', competing: true, photo: '' });
+    imported.teams[1].leaderId = 'px6'; // 福岡BOYZ は四郎を代表者にしている
+    c = load(D2, imported);
+    assert.strictEqual(c.participants.length, 17, '追加した人は消さない');
+    assert.strictEqual(c.participants[0].photo, 'agent-LV-001.webp', '読み込んだ写真はそのまま');
+    assert.strictEqual(c.participants[1].photo, 'member-p02.webp', '写真のない人に入る');
+    assert.deepStrictEqual(leaderNames(c), ['三郎', '四郎', '八子'], '決めてある代表者はそのまま');
+
+    // 3) 本番の進行中（ロビー以外・リハーサルではない・さっき進めた）→ 入れ替えない。ロビーに戻して起動し直すと入る
+    const D3 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    putMedia(D3, files);
+    c = load(D3, legacy(), { sceneIndex: 6, sceneStartedAt: Date.now() - 60000 });
+    assert.strictEqual(c.participants[0].name, 'エージェントA1', '進行中は名前を変えない');
+    assert.ok(!c.upgradesApplied.includes('2026-12-21-real-roster'), 'あとで当てる');
+    // 起動したあと（運営画面で保存したときなど）には入れ替えない
+    fs.writeFileSync(path.join(D3, 'live.json'), JSON.stringify({ sceneIndex: 6, sceneStartedAt: Date.now() - 60000 }));
+    const rt = require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const s = new Store(); s.live.sceneIndex = 0; s.normalizeContent();
+      process.stdout.write(s.content.participants[0].name);`],
+    { env: { ...process.env, DATA_DIR: D3, MEDIA_DIR: path.join(D3, 'media') }, encoding: 'utf8' });
+    assert.strictEqual(rt.status, 0, rt.stderr);
+    assert.strictEqual(rt.stdout, 'エージェントA1', '起動中の保存では入れ替えない');
+    c = load(D3, c, { sceneIndex: 0, sceneStartedAt: Date.now() });
+    assert.strictEqual(c.participants[0].name, '一郎', 'ロビーに戻して起動し直すと入る');
+    // リハーサル中なら入れ替える
+    const D4 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    putMedia(D4, files);
+    c = load(D4, legacy(), { sceneIndex: 6, sceneStartedAt: Date.now() - 60000, rehearsal: { on: true, speed: 10 } });
+    assert.strictEqual(c.participants[0].name, '一郎', 'リハーサル中は入れ替える');
+    // 画像ファイルがまだ無い → 名前は入れ、写真は空（アバター表示）
+    const D5 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-roster-'));
+    c = load(D5, legacy());
+    assert.strictEqual(c.participants[2].name, '三郎');
+    assert.ok(c.participants.every((p) => p.photo === ''), '無い画像は指定しない');
+    for (const d of [RD, D0, D1, D2, D3, D4, D5]) fs.rmSync(d, { recursive: true, force: true });
+    if (prevEnv === undefined) delete process.env.ROSTER_FILE; else process.env.ROSTER_FILE = prevEnv;
+    console.log('✓ 本番の名簿ファイル（GitHub には置かない）：初期データ・サンプルの名簿は入れ替え（ID・ログインは引き継ぎ）・読み込み済みの名簿は写真と代表者だけ補う・本番の進行中は入れ替えない');
   }
 
   admin.close(); view.close();

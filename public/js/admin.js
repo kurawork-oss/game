@@ -421,6 +421,8 @@
     const miss = [...new Map(requiredFiles().filter((r) => !have.has(r.file)).map((r) => [r.file, r])).values()];
     const logins = L.logins || {};
     const joined = competing.filter((p) => logins[p.id] && !logins[p.id].bot).length;
+    const leftover = (L.ledger || []).filter((e) => !e.undone).length;
+    const rehearsing = !!(L.rehearsal && L.rehearsal.on);
     const go = (t, label) => `<button class="btn xs" data-gotab="${t}">${label}</button>`;
     const rows = [
       [!sample && people.length > 0, '名簿', sample ? 'まだサンプルの名簿（エージェントA1…）のままです。下の「本番データ一式」か、参加者タブの「名簿ファイル」を読み込んでください' : `${people.length}人・${teams.length}チーム`, go('people', '参加者を見る')],
@@ -428,6 +430,8 @@
       needLeader ? [leaders === teams.length, 'チーム戦の代表者', `${leaders} / ${teams.length} チーム${leaders < teams.length ? '（代表者のいないチームは、チームの全員が回答できます）' : ''}`, ''] : null,
       [!miss.length, 'BGM・動画・画像', miss.length ? `未配置 ${miss.length}件：${miss.slice(0, 4).map((r) => r.file).join('、')}${miss.length > 4 ? ' ほか' : ''}` : 'すべて配置済み', miss.length ? go('media', '映像・画像タブ') : ''],
       [joined >= competing.length, 'スマホのログイン', `${joined} / ${competing.length}人`, ''],
+      // 試しに遊んだときの COIN が残ったまま本番を始めないように（リハーサル中は「リハーサル終了」で消える）
+      [!leftover || rehearsing, '前の COIN', !leftover ? 'なし（全員 0 からスタート）' : rehearsing ? `リハーサルの COIN ${leftover}件（リハーサル終了で消えます）` : `試したときの COIN が ${leftover}件 残っています。「設定・デザイン」の「本番データをリセット」で消してから始めてください`, leftover && !rehearsing ? go('settings', '設定タブ') : ''],
       [!!L.autoPilot, '自動進行', L.autoPilot ? 'ON（本番スタートから自動で進みます）' : 'OFF（手動）。下の「自動進行」で ON にしてください', ''],
     ].filter(Boolean);
     const ng = rows.filter((r) => !r[0]).length;

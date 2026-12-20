@@ -67,6 +67,9 @@ const waitFor = async (fn, label, ms = 4000) => {
   const G = (id) => C.games.find((g) => g.id === id);
   const coins = (pid) => admin.state.admin.scores.individual.concat(admin.state.admin.scores.junior).find((r) => r.pid === pid)?.coins || 0;
 
+  // この通しテストは「代表者なし＝チーム全員が回答できる」形で確かめる（名簿ファイルで代表者が決まっていても外す）
+  for (const t of C.teams) await act('setLeader', { teamId: t.id, pid: '' });
+
   // 不正パスワードは拒否
   const bad = client({ role: 'admin', password: 'x' });
   await waitFor(() => bad.disconnected, 'bad admin rejected');
