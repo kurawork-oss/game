@@ -105,7 +105,7 @@
     if (confettiParts.length) requestAnimationFrame(confettiStep);
     else { confettiRun = false; ctx.clearRect(0, 0, cv.width, cv.height); }
   }
-  // いつ紙吹雪を出すか：ランキングで1位が出た瞬間・表彰式・エンディング（同じ場面で1回ずつ）
+  // いつ紙吹雪を出すか：ランキングで1位が出た瞬間・表彰式（同じ場面で1回ずつ）
   const confettiDone = new Set();
   function confettiCheck() {
     const s = V.scene;
@@ -119,8 +119,7 @@
       const firstShown = !s.stepReveal || (fromBottom ? V.rankReveal >= n : V.rankReveal >= 1);
       if (n && firstShown) fire(`${V.sceneIndex}:${s.id}:rank1`, type === 'team' ? 320 : 260, 'sides');
     } else if (s.type === 'awards') fire(`${V.sceneIndex}:${s.id}:awards`, 360, 'top');
-    else if (s.type === 'ending') fire(`${V.sceneIndex}:${s.id}:ending`, 300, 'top');
-    else confettiDone.clear();
+    else if (s.type !== 'ending') confettiDone.clear(); // エンディングは黒い画面のエンドロールなので紙吹雪なし
   }
 
   socket.on('view', (v) => {
@@ -181,6 +180,7 @@
     updateSlots();
     renderNavigator();
     syncBgVideo();
+    syncRoll();
     confettiCheck();
     const miss = s && s.videoMissing && !preview ? `VIDEO ${s.video} 未配置` : '';
     setHTML($('#missingBadge'), esc(miss));
@@ -703,18 +703,76 @@
   // ---------------------------------------------------------
   // エンディング
   // ---------------------------------------------------------
+  // エンディング：黒い画面に文字が下から上へ流れるエンドロール。曲の長さに合わせて流し、最後のメッセージで止まる
   function renderEnding(s) {
     if (videoVisible) return '';
-    const byTeam = V.teams.map((t) => `<h4>${esc(t.unit || 'UNIT')} ／ ${esc(t.name)}</h4>${V.participants.filter((p) => p.teamId === t.id).map((p) => `<p>${esc(p.name)}</p>`).join('')}`).join('');
-    const cast = V.characters.map((c) => `<p>${esc(c.name)} <span class="muted" style="font-size:28px">${esc(c.role || '')}</span></p>`).join('');
+    const sc = V.scores || { individual: [], teams: [], junior: [] };
+    const row = (role, name) => `<div class="cr-row"><span class="cr-role">${esc(role)}</span><span class="cr-name">${esc(name)}</span></div>`;
+    const results = [];
+    const bestTeam = sc.teams[0] ? T(sc.teams[0].tid) : null;
+    if (bestTeam) results.push(row('BEST UNIT', bestTeam.name));
+    sc.individual.slice(0, 3).forEach((r) => { const p = P(r.pid); if (p) results.push(row(`WANTED No.${r.rank}`, p.name)); });
+    const jr = sc.junior[0] ? P(sc.junior[0].pid) : null;
+    if (jr) results.push(row('JUNIOR AGENT', jr.name));
+    const missions = (V.gamesSummary || []).map((g) => row(g.code, g.title)).join('');
+    const cast = V.characters.map((c) => row(c.role || 'CAST', c.name)).join('');
+    const teams = V.teams.map((t) => {
+      const members = V.participants.filter((p) => p.teamId === t.id)
+        .map((p) => `<p>${esc(p.name)}${t.leaderId === p.id ? '<small>LEADER</small>' : ''}</p>`).join('');
+      return `<div class="cr-team"><h5 style="color:${esc(t.color || '#f2c55c')}">${esc(t.name)}</h5>${t.unit ? `<div class="cr-unit">${esc(t.unit)}</div>` : ''}${members}</div>`;
+    }).join('');
+    const extra = (s.credits || []).map((l) => String(l || '').trim()).filter(Boolean)
+      .map((l) => (l.startsWith('#') ? `<h4>${esc(l.replace(/^#+\s*/, ''))}</h4>` : `<p>${esc(l)}</p>`)).join('');
     return `<div class="credits"><div class="credits-inner">
-      <h2>${esc(V.design.logoText || 'LIVANT')}</h2>
-      <p class="muted">${esc(V.meta.eventName || '')}</p>
-      <h4>CAST</h4>${cast}
-      <h4>AGENTS</h4>${byTeam}
-      <h4>SYSTEM</h4><p>ZERO SYSTEM</p>
-      <div class="final">${esc(s.message || 'THANK YOU')}</div>
+      <div class="cr-open"><h2>${esc(V.design.logoText || 'LIVANT')}</h2><p class="cr-sub">${esc(V.meta.eventName || V.meta.title || '')}</p></div>
+      ${results.length ? `<h4>FINAL RESULTS</h4>${results.join('')}` : ''}
+      ${missions ? `<h4>MISSIONS</h4>${missions}` : ''}
+      ${cast ? `<h4>CAST</h4>${cast}` : ''}
+      <h4>AGENTS</h4><div class="cr-teams">${teams}</div>
+      ${extra}
+      <h4>SYSTEM</h4><p>${esc(V.meta.title || 'LIVANT ZERO SYSTEM')}</p>
+      <div class="cr-final"><div class="cr-msg">${esc(s.message || 'THANK YOU')}</div><div class="cr-logo">${esc(V.design.logoText || 'LIVANT')}</div></div>
     </div></div>`;
+  }
+
+  // エンドロールの位置：場面の開始からの時間で決める（会場画面を開き直しても続きから）。一時停止中は止める
+  const roll = { key: '', start: 0, pausedMs: 0, pauseAt: 0, raf: 0 };
+  const ROLL_HOLD = 12; // 最後のメッセージを止めて見せる秒数（曲の終わり）
+  function rollSeconds(s) {
+    if (Number(s.rollSec) > 0) return Math.max(20, Number(s.rollSec));
+    const song = V.bgm && V.bgm.url && bgm.src && Number.isFinite(bgm.duration) && bgm.duration > 0 ? bgm.duration : 0;
+    const base = song || Number(s.duration) || 180;
+    return Math.max(20, base - ROLL_HOLD);
+  }
+  function syncRoll() {
+    const s = V && V.scene;
+    const on = !!(s && s.type === 'ending' && !videoVisible);
+    $('#stage').classList.toggle('end-roll', on);
+    if (!on) { roll.key = ''; cancelAnimationFrame(roll.raf); roll.raf = 0; return; }
+    const key = `${V.sceneIndex}:${s.id}:${V.sceneStartedAt}`;
+    if (roll.key !== key) {
+      roll.key = key;
+      // 動画のあとに始まるときは、いまから。そうでなければ場面の開始から
+      roll.start = s.videoUrl ? Z.now() : (V.sceneStartedAt || Z.now());
+      roll.pausedMs = 0;
+      roll.pauseAt = 0;
+    }
+    if (!roll.raf) roll.raf = requestAnimationFrame(rollStep);
+  }
+  function rollStep() {
+    roll.raf = 0;
+    const s = V && V.scene;
+    const inner = $('.credits-inner');
+    if (!s || s.type !== 'ending' || !inner) { if (s && s.type === 'ending') roll.raf = requestAnimationFrame(rollStep); return; }
+    const now = Z.now();
+    if (V.paused) { if (!roll.pauseAt) roll.pauseAt = now; } else if (roll.pauseAt) { roll.pausedMs += now - roll.pauseAt; roll.pauseAt = 0; }
+    const t = ((roll.pauseAt || now) - roll.start - roll.pausedMs) / 1000;
+    const fin = inner.querySelector('.cr-final');
+    // 最後のメッセージが画面のまん中（540px）に来たところで止まる
+    const dist = fin ? fin.offsetTop + fin.offsetHeight / 2 + 540 : inner.offsetHeight + 1080;
+    const k = Math.max(0, Math.min(1, t / rollSeconds(s)));
+    inner.style.transform = `translateY(${(-k * dist).toFixed(1)}px)`;
+    if (k < 1 || V.paused) roll.raf = requestAnimationFrame(rollStep);
   }
 
   // ---------------------------------------------------------
@@ -906,7 +964,8 @@
       lastBgmCmd = b.cmdId;
       // スタート時のBGM（1回だけ）→ 終わったら nextUrl をくり返し流す
       bgmNext = b.nextUrl || '';
-      bgm.loop = !bgmNext;
+      // エンディングの曲などは1回だけ（場面の「曲をくり返す」が OFF）
+      bgm.loop = !bgmNext && !(V.scene && V.scene.bgmLoop === false);
       if (b.url) {
         const abs = new URL(b.url, location.href).href;
         if (bgm.src !== abs) { bgm.src = b.url; bgm.currentTime = 0; }
