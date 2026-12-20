@@ -64,6 +64,12 @@ const waitFor = async (fn, label, ms = 4000) => {
   const legacyEnd = legacy.scenes.find((s) => s.type === 'ending');
   Object.assign(legacyEnd, { video: 'ending.mp4', duration: 180 });
   delete legacyEnd.bgmLoop; delete legacyEnd.rollSec; delete legacyEnd.credits;
+  // 以前の中間ストーリー（Vol.3 のあと・証拠 E-07 を出す）
+  const legacyMidAt = legacy.scenes.findIndex((s) => s.id === 's10');
+  legacy.scenes.splice(legacyMidAt, 0, { id: 's09', type: 'story', code: 'S-06', title: '中間ストーリー', duration: 180, effect: 'alert', video: 'mid_story.mp4', bgm: 'none', characterId: 'commander', lines: ['ログを照合した結果、不可解な点が見つかった。'], unlockEvidence: ['E-07'], autoNext: false });
+  for (const s of legacy.scenes) if (s.id === 's11') s.unlockEvidence = [];
+  for (const s of legacy.scenes) if (s.id === 's10') s.bgm = '';
+  legacy.evidence.find((e) => e.id === 'E-07').source = '中間ストーリー';
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
@@ -108,7 +114,11 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(end.bgmLoop, false, 'エンディングの曲は1回だけ');
     assert.strictEqual(end.duration, 230);
     assert.ok(Array.isArray(end.credits) && end.credits.length, 'エンドロールの文');
-    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール）');
+    assert.ok(!C().scenes.some((s) => s.title === '中間ストーリー' || s.video === 'mid_story.mp4'), '中間ストーリーはなくなる');
+    assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, ['E-07'], '証拠 E-07 は Vol.4 の始めに出る');
+    assert.strictEqual(C().evidence.find((e) => e.id === 'E-07').source, 'ログ照合');
+    assert.strictEqual(C().scenes.find((s) => s.id === 's10').bgm, 'none', 'MISSION 03 の曲は中間発表の前で止まる');
+    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし）');
   }
 
   await act('autoPilot', { on: false });
@@ -165,6 +175,20 @@ const waitFor = async (fn, label, ms = 4000) => {
   await act('setLeader', { teamId: 'tA', pid: 'p02' });
   await waitFor(() => !P.p02.state.me.play.watchOnly && P.p01.state.me.play.watchOnly, '代表者の切り替え');
   await act('setLeader', { teamId: 'tA', pid: 'p01' });
+  // 代表者がまだログインしていない（ログインの記録がない）チームは、大人のメンバーが代わりに操作できる（子供はできない）
+  {
+    const out = await P.p01.call('player:logout', {});
+    assert.ok(out.ok, out.error);
+  }
+  await act('clearLogin', { pid: 'p01' });
+  await waitFor(() => !P.p02.state.me.play.watchOnly && P.p02.state.me.play.canSubmit, '代表者が未ログインなら大人のメンバーが操作できる');
+  assert.ok(P.p05.state.me.play.watchOnly && !P.p05.state.me.play.canSubmit, '子供は代わりにならない');
+  assert.strictEqual(P.p02.state.me.play.leaderName, person('p01').name);
+  {
+    const back = await P.p01.call('player:claim', { pid: 'p01' });
+    assert.ok(back.ok, back.error);
+  }
+  await waitFor(() => P.p02.state.me.play.watchOnly && !P.p02.state.me.play.canSubmit, '代表者がログインしたら代表者だけに戻る');
   // 子供は代表者にできない。代表者が削除・別チームへ移動された（古い ID が残っている）チームは「代表者なし」＝全員が操作できる
   r = await admin.call('admin:action', { type: 'setLeader', teamId: 'tA', pid: 'p05' });
   assert.ok(!r.ok && /子供/.test(r.error), '子供は代表者にできない');
@@ -178,7 +202,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   }
   await act('setLeader', { teamId: 'tA', pid: 'p01' });
   await act('do', { id: 'result' });
-  console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・その場で代表者を変更・子供は代表者にしない・削除された代表者は無効）');
+  console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・代表者が未ログインなら大人が代わり・その場で代表者を変更・子供は代表者にしない・削除された代表者は無効）');
 
   // ---------- 間違い探し：丸はチーム全員で付けて全員に共有・提出は代表者・指のずれも当たり ----------
   {

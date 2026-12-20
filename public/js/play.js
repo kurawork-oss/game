@@ -35,6 +35,20 @@
     ME = null;
     renderAll();
   });
+  // 運営が「ログインを全部消す」を押したとき：名前の一覧に戻る
+  socket.on('logged_out', () => forgetMe());
+  function forgetMe() {
+    localStorage.removeItem(LS_KEY);
+    localStorage.removeItem(LS_AV);
+    token = '';
+    socket.auth.token = '';
+    tokenInvalid = false;
+    ME = null;
+    lastKey = '';
+    tab = 'play';
+    closeOverlay();
+    renderAll();
+  }
   socket.on('view', (v) => {
     V = v;
     Z.applyDesign(v.design);
@@ -236,16 +250,18 @@
 
   const isLeader = () => V.meta.teamSubmit === 'leader' && ME.team && ME.team.leaderId === ME.me.id;
   // 子供は個人戦に出ない（チーム戦のポイントだけ入る）
-  const sitOutCard = (head) => `<div class="card center">${head}<div class="wait-anim">📣</div><div class="big">このミッションは<br>大人の個人戦！</div>
-    <p>子供エージェントは<b class="gold">応援係</b>。スクリーンを見て、チームの大人を応援しよう！</p>
+  const sitOutCard = (head) => `<div class="card center">${head}<div class="wait-anim">🤝</div><div class="big">このミッションは<br>大人の個人戦！</div>
+    <p>子供エージェントは、<b class="gold">おうちの人など誰かと一緒に</b>やってね。<br>いっしょにスマホを見て、答えを考えよう！</p>
     <p class="muted" style="font-size:13px">子供エージェントには、チーム戦でチームがとったポイントが入ります</p></div>`;
   // チーム戦で、回答はチームの代表者のスマホだけ
   const leaderLine = (play) => `<div class="watch-only">📱 回答は代表の <b>${esc((play.watchOnly && play.watchOnly.leaderName) || '代表者')}</b> さんのスマホで行います<br><span>チームで相談して、代表者に伝えよう（この画面は見るだけ）</span></div>`;
   const roleNote = (g) => {
     const play = ME.play || {};
-    if (play.sitOut) return '<div class="card center"><span class="pill">子供エージェントは応援係（大人の個人戦）</span></div>';
+    if (play.sitOut) return '<div class="card center"><span class="pill">大人の個人戦：子供エージェントは誰かと一緒にやってね</span></div>';
     if (g.scope === 'team' && play.watchOnly) return `<div class="card">${leaderLine(play)}</div>`;
     if (g.scope === 'team' && ME.canSubmit && isLeader()) return '<div class="card center"><span class="pill gold">あなたはチームの回答代表者です。このスマホで回答してください</span></div>';
+    // 代表者がまだログインしていないチーム：大人のメンバーが代わりに回答できる
+    if (g.scope === 'team' && ME.canSubmit && play.leaderName) return `<div class="card center"><span class="pill gold">代表の ${esc(play.leaderName)} さんがまだログインしていないので、あなたも回答できます</span></div>`;
     return '';
   };
   const refLine = (g) => (g.ref ? `<div class="ref-line">REF ${esc(g.ref)}</div>` : '');
@@ -299,8 +315,9 @@
     if (g.scope === 'team' && play.watchOnly) {
       const d = play.draft;
       const opts = q.type === 'choice' ? optionsHTML(q, { chosen: d ? d.value : null, disabled: true }) : '';
-      return `<div class="card">${qhead}${opts}
-        ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}${leaderLine(play)}</div>`;
+      // 「見るだけ」の案内は選択肢の上に出す（下にあると画面の外になり、押しても反応しないように見えるため）
+      return `<div class="card">${leaderLine(play)}${qhead}${opts}
+        ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}</div>`;
     }
     if (q.type === 'text') {
       return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
@@ -461,7 +478,8 @@
     return `<div class="passport"><div class="code" style="margin-bottom:10px">LIVANT AGENT PASSPORT</div>
         <div class="row">${Z.avatar(m)}<div><div class="nm">${esc(m.name)}</div>
           <div class="meta">ID ${esc(m.agentId || '')}<br>${t ? `UNIT ${esc(t.unit || '-')} ／ ${esc(t.name)}` : ''}${m.title ? `<br>${esc(m.title)}` : ''}<br>${m.role === 'child' ? 'JUNIOR AGENT' : 'AGENT'}</div></div></div>
-        <button class="btn secondary" style="margin-top:14px;padding:10px;font-size:14px" data-act="avatar">アバターを変更</button></div>
+        <button class="btn secondary" style="margin-top:14px;padding:10px;font-size:14px" data-act="avatar">アバターを変更</button>
+        <button class="btn secondary" style="margin-top:8px;padding:8px;font-size:13px" data-act="logoutAsk">名前を選び直す（ログアウト）</button></div>
       <div class="card" style="margin-top:14px"><h3>MISSION STAMPS</h3><div class="stamps">${stamps}</div></div>
       ${partner ? `<div class="card"><h3>PARTNER</h3><div class="partner"><div class="pic">${Z.monsterSVG(partner)}</div><div><div class="big">${esc(partner.name)}</div><div class="muted">${esc(partner.type)}タイプ ・ 進化段階 ${ME.partner.stage + 1}/${ME.partner.chain.length}</div>${partner.ability ? `<div style="margin-top:6px;font-size:14px">${esc(partner.ability)}</div>` : ''}</div></div></div>` : ''}
       <div class="card"><h3>MONSTER DEX ${caps.length}/${mons.length}</h3><div class="dex-grid">${mons.map((x) => `<div class="dex-cell ${caps.includes(x.id) ? '' : 'no'}"><div class="pic">${Z.monsterSVG(x)}</div><span>${caps.includes(x.id) ? esc(x.name) : '？？？'}</span></div>`).join('')}</div></div>`;
@@ -590,6 +608,15 @@
         return;
       }
       case 'close': return closeOverlay();
+      case 'logoutAsk':
+        openOverlay(`<div class="center"><p class="big">${esc(ME && ME.me ? ME.me.name : '')}</p><p class="muted">ログアウトして、名前の一覧に戻りますか？<br>（ポイントや回答は消えません）</p>
+          <button class="btn" data-act="logoutOk">ログアウトする</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+        return;
+      case 'logoutOk': {
+        const r = await Z.emit(socket, 'player:logout');
+        if (!r.ok) { closeOverlay(); return Z.toast(r.error || 'ログアウトできませんでした', 'error'); }
+        return forgetMe();
+      }
       case 'notes': {
         unread = 0;
         renderTop();

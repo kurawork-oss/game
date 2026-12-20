@@ -326,6 +326,8 @@
           <ol>${(g.rules || []).map((r, i) => `<li style="animation-delay:${0.4 + i * 0.12}s">${esc(r)}</li>`).join('')}</ol></div>
       </div>`;
     }
+    // 「会場画面は指示とタイマーだけ」のゲーム（盤面・問題・答え合わせはスマホだけ）
+    if (g.screenClockOnly && !['intro', 'result'].includes(g.phase)) return renderClockOnly(g);
     if (g.phase === 'memory' && g.memory) return g.memory.grid ? renderBoard(g) : renderMemory(g);
     if (g.phase === 'review' && g.review) return renderReview(g);
     // 事業部ごとに別問題を同時進行：会場画面は時計と手順だけ（問題・答えは映さない）
@@ -353,12 +355,19 @@
 
   function renderClockOnly(g) {
     const divs = (g.divisions || []).map((d) => (d === 'Alliance' ? 'アライアンス' : d)).join('・');
-    const msg = g.phase === 'play' ? (g.mode === 'rush' ? 'スマホに出る問題に答えよう' : 'スマホで右の絵の違いをタップしよう')
-      : g.phase === 'closed' ? 'TIME UP ・ 集計中' : '答え合わせ';
+    const st = g.sets;
+    const msg = g.phase === 'memory' ? 'スマホの盤面を覚えよう'
+      : g.phase === 'question' ? `スマホで答えよう${st && st.qInSet ? `（${st.qInSet} / ${st.size} 問目）` : ''}`
+      : g.phase === 'review' ? '答え合わせ ・ スマホで確かめよう'
+      : g.phase === 'play' ? (g.mode === 'rush' ? 'スマホに出る問題に答えよう' : g.hasTap ? 'スマホで右の絵の違いをタップしよう' : 'スマホで答えよう')
+      : g.phase === 'closed' ? (g.mode === 'host' && !g.divisional ? 'もうすぐ次の問題' : 'TIME UP ・ 集計中')
+      : g.mode === 'host' && !g.divisional ? 'もうすぐ次の問題' : '答え合わせ';
+    const head = g.divisional ? `${divs} 同時進行 ・ 問題は各自のスマホに表示` : st ? '盤面と問題は、各自のスマホに表示' : '問題は各自のスマホに表示';
     return `<div class="clock-only">
-      <div class="co-div">${esc(divs)} 同時進行 ・ 問題は各自のスマホに表示</div>
+      <div class="co-div">${esc(head)}${st ? `<span class="co-set">SET ${st.index + 1} / ${st.count}</span>` : ''}</div>
       <div class="co-clock" data-bigclock>--:--</div>
       <div class="co-msg">${esc(msg)}</div>
+      ${g.scope === 'individual' ? '<div class="co-kid">お子さんは、おうちの人など誰かと一緒にやってね</div>' : ''}
       ${stepsHTML(g, true)}
       ${refHTML(g)}
     </div>`;
@@ -961,9 +970,12 @@
     // BGM
     const b = V.bgm || {};
     if (b.cmdId !== lastBgmCmd) {
+      const firstLoad = lastBgmCmd === null;
       lastBgmCmd = b.cmdId;
       // スタート時のBGM（1回だけ）→ 終わったら nextUrl をくり返し流す
       bgmNext = b.nextUrl || '';
+      // 会場画面を開いた（開き直した）ときは、スタート時のBGMを流し始めた時刻に合わせる
+      bgmAlignAt = firstLoad && bgmNext && b.at ? b.at : 0;
       // エンディングの曲などは1回だけ（場面の「曲をくり返す」が OFF）
       bgm.loop = !bgmNext && !(V.scene && V.scene.bgmLoop === false);
       if (b.url) {
@@ -979,18 +991,38 @@
   }
 
   let bgmNext = '';
-  bgm.addEventListener('ended', () => {
+  let bgmAlignAt = 0;
+  // スタート時のBGMが終わったら、次の曲（ゲーム中の曲）をくり返し流す
+  function bgmGoNext() {
     if (!bgmNext) return;
     bgm.src = bgmNext;
     bgm.loop = true;
     bgmNext = '';
+    bgmAlignAt = 0;
     bgm.currentTime = 0;
     syncBgm();
+  }
+  bgm.addEventListener('ended', bgmGoNext);
+  // リハーサルの早送り中は、スタート時のBGMも速さに合わせて短く切り上げて次の曲へ（ゲームが曲より先に終わらないように）
+  const rhSpeed = () => (V && V.rehearsal ? Math.max(1, Number(V.rehearsal.speed) || 1) : 1);
+  bgm.addEventListener('timeupdate', () => {
+    const sp = rhSpeed();
+    if (bgmNext && sp > 1 && bgm.duration && bgm.currentTime >= bgm.duration / sp) bgmGoNext();
   });
+  // 開き直したとき：スタート時のBGMがもう終わっている時間なら次の曲から、途中ならその位置から
+  function alignBgm() {
+    if (!bgmAlignAt || !bgmNext || !Number.isFinite(bgm.duration) || !bgm.duration) return;
+    const el = (Z.now() - bgmAlignAt) / 1000;
+    bgmAlignAt = 0;
+    if (el >= bgm.duration / rhSpeed() - 0.5) bgmGoNext();
+    else if (el > 1) bgm.currentTime = el;
+  }
+  bgm.addEventListener('loadedmetadata', () => { if (unlocked) alignBgm(); });
 
   function syncBgm() {
     const b = V && V.bgm;
     const shouldPlay = unlocked && b && b.url && !videoVisible && !V.paused;
+    if (shouldPlay && bgmAlignAt) alignBgm();
     if (shouldPlay && bgm.paused && bgm.src) bgm.play().catch(() => {});
     if (!shouldPlay && !bgm.paused) bgm.pause();
   }
