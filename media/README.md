@@ -16,8 +16,12 @@
 | `vol5.mp4` ✅ | Vol.5 消えた豪華景品と完全犯罪（2分）MISSION 04 → FINAL |
 | `vol6.mp4` ✅ | Vol.6 真相解明・黒幕判明（2分15秒）FINAL MISSION のあと |
 | `ending.mp4` | エンディング |
-| `bgm_toy.mp3` / `bgm_kart.mp3` / `bgm_gadget.mp3` / `bgm_monster.mp3` / `bgm_detective.mp3` | 各ゲーム |
+| `bgm_toy.mp3` / `bgm_kart.mp3` / `bgm_gadget.mp3` / `bgm_monster.mp3` / `bgm_detective.mp3` | 各ゲーム（ゲーム中だけ。ルール説明の間は流れない） |
+| `bgm_kart_start.mp3` | MISSION 02 のスタート時に1回だけ（終わると `bgm_kart.mp3` に切り替わる） |
+| `hayato.png` | AIハヤトの顔（丸く切り抜いて表示） |
 | `bgm_ranking.mp3` / `bgm_ending.mp3` | ランキング・エンディング |
+
+BGM とキャラ画像は同梱していません（GitHub が公開のため）。運営画面「映像・画像」に、この名前のファイルをまとめてドラッグ＆ドロップしてください。
 
 ✅ の動画はプログラムに同梱しています（Git で管理。自動更新で無いもの・変わったものだけ入ります）。差し替えるときは、別の名前でアップロードしてタイムラインで選ぶのが確実です（同じ名前で置くと、次の更新で同梱版に戻ることがあります）。
 

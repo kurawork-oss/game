@@ -232,7 +232,7 @@
     q_choice10: () => ({ id: rid('q'), type: 'choice', prompt: '新しい問題（10択）', options: Array.from({ length: 10 }, (_, i) => ({ text: '選択肢' + (i + 1) })), answer: 0, points: 0, time: 0, image: '', explanation: '', kidCard: { text: '', hint: 'ジェスチャーで伝えよう！', image: '' } }),
     q_tap: () => ({ id: rid('q'), type: 'tap', prompt: '違うところをタップ！', image: '', image2: '', aspect: 0.75, spots: [], maxTaps: 8, points: 10, time: 0, explanation: '', options: [], answer: null }),
     q_text: () => ({ id: rid('q'), type: 'text', prompt: '答えを入力', answer: '', options: [], points: 10, time: 0, image: '', explanation: '' }),
-    game_host: () => ({ id: rid('g'), code: 'MISSION', title: '新しいゲーム', subtitle: '', theme: '', mode: 'host', scope: 'individual', teamAward: 'members', timeLimit: 0, questionTime: 30, pointsPerCorrect: 10, draw: 0, shuffle: false, wrongLockMs: 0, goal: 0, introVideo: '', bgm: '', navigator: { characterId: '', text: '' }, rules: [], unlockEvidence: [], memory: null, evolution: null, suspects: [], showEvidence: false, questions: [] }),
+    game_host: () => ({ id: rid('g'), code: 'MISSION', title: '新しいゲーム', subtitle: '', theme: '', mode: 'host', scope: 'individual', teamAward: 'members', timeLimit: 0, questionTime: 30, pointsPerCorrect: 10, draw: 0, shuffle: false, wrongLockMs: 0, goal: 0, introVideo: '', startBgm: '', bgm: '', navigator: { characterId: '', text: '' }, rules: [], unlockEvidence: [], memory: null, evolution: null, suspects: [], showEvidence: false, questions: [] }),
     game_sheet: () => ({ ...TEMPLATES.game_host(), mode: 'sheet', scope: 'team', timeLimit: 300, questionTime: 0 }),
     game_rush: () => ({ ...TEMPLATES.game_host(), mode: 'rush', timeLimit: 180, questionTime: 0, pointsPerCorrect: 5, shuffle: true, wrongLockMs: 2000, goal: 15 }),
     team: () => ({ id: rid('t'), name: '新しいチーム', unit: '', division: '', color: '#5fd08a', leaderId: '' }),
@@ -494,7 +494,7 @@
     return `<div class="row" style="justify-content:space-between"><span>👥 オンライン <b>${online}</b> / 登録済み ${joined} / ${C.participants.length}</span>
         <span class="muted mono" style="font-size:11px">${esc((INFO.joinUrl || '').replace(/^https?:\/\//, ''))}</span></div>
       <div class="chips" style="margin:8px 0">${C.participants.map((p) => `<span class="chip" title="${esc(p.name)}"><span class="dot ${A.online[p.id] ? 'on' : ''}"></span> ${esc(p.name)}</span>`).join('')}</div>
-      <div class="muted" style="font-size:12px">♪ BGM：${bgm.file ? esc(bgm.file) : '停止中'}</div>
+      <div class="muted" style="font-size:12px">♪ BGM：${bgm.file ? esc(bgm.file) + (bgm.next ? ` → ${esc(bgm.next)}` : '') : '停止中'}</div>
       <h3>証拠ファイル（クリックで公開/非公開）</h3><div class="chips">${C.evidence.map((e) => `<span class="chip ${unlocked.includes(e.id) ? 'on' : ''}" data-ev="${esc(e.id)}" title="${esc(e.title)}">${esc(e.id)}</span>`).join('')}</div>`;
   }
 
@@ -849,6 +849,7 @@
         ${F('1問の既定配点（COIN）', p + '.pointsPerCorrect', 'number', { help: '問題ごとの配点が0のとき使用' })}
         ${g.mode === 'rush' ? `${F('不正解時のロック（ミリ秒）', p + '.wrongLockMs', 'number', { step: 500 })}${F('ゴールまでの正解数（演出用）', p + '.goal', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}` : `${F('開始時に抽選する問題数（0＝全問）', p + '.draw', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}`}
         ${F('ルール説明中の動画', p + '.introVideo', 'media', { kind: 'video', ph: '（任意）' })}
+        ${F('スタート時のBGM（1回だけ）', p + '.startBgm', 'media', { kind: 'audio', ph: '（任意）', help: 'ゲームが始まったときに1回だけ流し、終わったら進行表のBGMに切り替わります。ゲームのBGMはルール説明の間は流れません' })}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>
@@ -1227,6 +1228,7 @@
     C.scenes.forEach((s, i) => { add(s.video, `進行${i + 1}「${s.title}」動画`); add(s.bgm, `進行${i + 1}「${s.title}」BGM`); });
     C.games.forEach((g) => {
       add(g.introVideo, `${g.title} ルール説明動画`);
+      add(g.startBgm, `${g.title} スタート時のBGM`);
       add(g.bgm, `${g.title} BGM`);
       (g.questions || []).forEach((q, qi) => {
         add(q.image, `${g.title} Q${qi + 1} 画像`);
@@ -1397,6 +1399,8 @@
     const required = [];
     C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: 'video' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'audio' }); });
     C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: 'video' }); });
+    C.games.forEach((g) => { if (g.startBgm && g.startBgm !== 'none') required.push({ file: g.startBgm, where: g.title + '（スタート時のBGM）', kind: 'audio' }); });
+    C.characters.forEach((c) => { if (c.image) required.push({ file: c.image, where: `キャラ「${c.name}」の画像`, kind: 'image' }); });
     const soundLabel = (k) => (SOUND_KEYS.find((x) => x[0] === k) || [k, k])[1];
     if (C.design.bgImage) required.push({ file: C.design.bgImage, where: '背景（全体）', kind: 'image' });
     C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });

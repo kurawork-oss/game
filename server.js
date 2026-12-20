@@ -679,7 +679,7 @@ function adminAction(a) {
       engine.changed(); return {};
     }
     case 'bgm':
-      L.bgm = { ...L.bgm, file: a.file || '', cmdId: L.bgm.cmdId + 1 };
+      L.bgm = { ...L.bgm, file: a.file || '', next: '', cmdId: L.bgm.cmdId + 1 };
       if (a.volume !== undefined) L.bgm.volume = Math.max(0, Math.min(1, Number(a.volume)));
       engine.changed(); return {};
     case 'bgmVolume':

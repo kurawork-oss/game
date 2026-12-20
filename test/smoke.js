@@ -445,9 +445,11 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(A3().auto, null, '手動進行のときは自動で進まない');
     await sleep(2200);
     assert.ok(A3().sceneIndex === ki && A3().phase === 'intro', '手動進行のまま止まっている');
+    assert.strictEqual(A3().bgm.file, '', 'ルール説明の間はゲームの BGM を流さない');
     await act3('autoPilot', { on: true });
     await waitFor(() => A3().autoPilot && A3().auto && A3().auto.at, 'auto armed');
     await waitFor(() => A3().phase === 'play', 'auto: ルール説明 → スタート', 6000);
+    assert.ok(A3().bgm.file === 'bgm_kart_start.mp3' && A3().bgm.next === 'bgm_kart.mp3', 'ゲームが始まったらスタート時のBGM → 進行表のBGM');
     await waitFor(() => A3().phase === 'result', 'auto: 時間切れ → 締切 → 結果発表', 12000);
     assert.ok(A3().gamesStatus.g_kart.finishedAt, 'ゲームが終わっている');
     await waitFor(() => A3().sceneIndex === ki + 1, 'auto: 結果発表 → 次の場面', 10000);
@@ -465,7 +467,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     staff2.close();
     await act3('autoPilot', { on: false });
     await waitFor(() => A3().autoPilot === false && A3().auto === null, 'autopilot off');
-    console.log('✓ 自動進行（説明 → スタート → 締切 → 結果 → 次の場面 → 字幕送り・一時停止・OFF）');
+    console.log('✓ 自動進行（BGMはゲーム中だけ・スタート時のBGM、説明 → スタート → 締切 → 結果 → 次の場面 → 字幕送り・一時停止・OFF）');
   }
 
   // ---------- 名簿ファイル（写真つき） ----------
@@ -578,12 +580,15 @@ const waitFor = async (fn, label, ms = 4000) => {
     for (const s of old.scenes) Object.assign(s, JSON.parse(JSON.stringify(LEGACY_SCENE_DEFAULTS[s.id] || {})));
     old.scenes.find((s) => s.id === 's07').title = '運営が付けた名前';
     Object.assign(old.design, LEGACY_DESIGN_DEFAULTS, { accent: '#123456', gold: '#C9A45C' });
+    old.characters.find((x) => x.id === 'hayato').image = '';
+    delete old.games.find((g) => g.id === 'g_kart').startBgm;
+    old.games.find((g) => g.id === 'g_toy').startBgm = 'my_start.mp3';
     fs.writeFileSync(path.join(TMP2, 'content.json'), JSON.stringify(old));
     fs.mkdirSync(path.join(TMP2, 'media'));
     fs.writeFileSync(path.join(TMP2, 'media', 'V06.mp4'), 'x');
     const r = require('child_process').spawnSync(process.execPath, ['-e', `
       const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
-      const c = new Store().content; process.stdout.write(JSON.stringify({ scenes: c.scenes, design: c.design }));`],
+      const c = new Store().content; process.stdout.write(JSON.stringify({ scenes: c.scenes, design: c.design, characters: c.characters, games: c.games }));`],
     { env: { ...process.env, DATA_DIR: TMP2, MEDIA_DIR: path.join(TMP2, 'media') }, encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     const out = JSON.parse(r.stdout);
@@ -598,10 +603,22 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(up.s07.video, 'vol3.mp4');
     assert.strictEqual(up.s13.video, 'V06.mp4', '旧名の動画を置いているならそのまま');
     assert.strictEqual(up.s13.title, byId.s13.title);
+    assert.strictEqual(out.characters.find((x) => x.id === 'hayato').image, 'hayato.png', 'AIハヤトの画像が入る');
+    assert.strictEqual(out.games.find((g) => g.id === 'g_kart').startBgm, 'bgm_kart_start.mp3', 'MISSION 02 のスタート時の BGM が入る');
+    assert.strictEqual(out.games.find((g) => g.id === 'g_toy').startBgm, 'my_start.mp3', '入っている値はそのまま');
     const saved = JSON.parse(fs.readFileSync(path.join(TMP2, 'content.json'), 'utf8'));
     assert.strictEqual(saved.scenes.find((s) => s.id === 's11').video, 'vol4.mp4', '更新した内容が保存される');
+    // 1回だけ：あとで運営が消した画像は、次の起動で戻らない
+    saved.characters.find((x) => x.id === 'hayato').image = '';
+    fs.writeFileSync(path.join(TMP2, 'content.json'), JSON.stringify(saved));
+    const r2 = require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      process.stdout.write(new Store().content.characters.find((x) => x.id === 'hayato').image);`],
+    { env: { ...process.env, DATA_DIR: TMP2, MEDIA_DIR: path.join(TMP2, 'media') }, encoding: 'utf8' });
+    assert.strictEqual(r2.status, 0, r2.stderr);
+    assert.strictEqual(r2.stdout, '', '消した画像は戻らない');
     fs.rmSync(TMP2, { recursive: true, force: true });
-    console.log('✓ ストーリー動画 Vol.1〜6（同梱・配置）と、保存済みデータの更新（場面・色）');
+    console.log('✓ ストーリー動画 Vol.1〜6（同梱・配置）と、保存済みデータの更新（場面・色・AIハヤト画像・スタート時のBGM）');
   }
 
   console.log('\nALL TESTS PASSED');
