@@ -762,6 +762,9 @@
     const b = V.bgm || {};
     if (b.cmdId !== lastBgmCmd) {
       lastBgmCmd = b.cmdId;
+      // スタート時のBGM（1回だけ）→ 終わったら nextUrl をくり返し流す
+      bgmNext = b.nextUrl || '';
+      bgm.loop = !bgmNext;
       if (b.url) {
         const abs = new URL(b.url, location.href).href;
         if (bgm.src !== abs) { bgm.src = b.url; bgm.currentTime = 0; }
@@ -773,6 +776,16 @@
     bgm.volume = Math.max(0, Math.min(1, b.volume == null ? 0.7 : b.volume));
     syncBgm();
   }
+
+  let bgmNext = '';
+  bgm.addEventListener('ended', () => {
+    if (!bgmNext) return;
+    bgm.src = bgmNext;
+    bgm.loop = true;
+    bgmNext = '';
+    bgm.currentTime = 0;
+    syncBgm();
+  });
 
   function syncBgm() {
     const b = V && V.bgm;
