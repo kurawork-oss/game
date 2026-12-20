@@ -429,7 +429,8 @@
       [photos >= adults.length, '写真', `${photos}人分（大人 ${adults.length}人）${photos < adults.length ? '。写真のない人はアバター（絵文字）で表示します' : ''}`, ''],
       needLeader ? [leaders === teams.length, 'チーム戦の代表者', `${leaders} / ${teams.length} チーム${leaders < teams.length ? '（代表者のいないチームは、チームの全員が回答できます）' : ''}`, ''] : null,
       [!miss.length, 'BGM・動画・画像', miss.length ? `未配置 ${miss.length}件：${miss.slice(0, 4).map((r) => r.file).join('、')}${miss.length > 4 ? ' ほか' : ''}` : 'すべて配置済み', miss.length ? go('media', '映像・画像タブ') : ''],
-      [joined >= competing.length, 'スマホのログイン', `${joined} / ${competing.length}人`, ''],
+      [joined >= competing.length, 'スマホのログイン', `${joined} / ${competing.length}人${Object.keys(logins).length ? '（テストでログインした分は、本番の前に「ログインを全部消す」で消すと、当日ログインしたときに参戦演出が出ます）' : ''}`,
+        Object.keys(logins).length ? '<button class="btn xs" data-live="clearAllLogins">ログインを全部消す</button>' : ''],
       // 試しに遊んだときの COIN が残ったまま本番を始めないように（リハーサル中は「リハーサル終了」で消える）
       [!leftover || rehearsing, '前の COIN', !leftover ? 'なし（全員 0 からスタート）' : rehearsing ? `リハーサルの COIN ${leftover}件（リハーサル終了で消えます）` : `試したときの COIN が ${leftover}件 残っています。「設定・デザイン」の「本番データをリセット」で消してから始めてください`, leftover && !rehearsing ? go('settings', '設定タブ') : ''],
       [!!L.autoPilot, '自動進行', L.autoPilot ? 'ON（本番スタートから自動で進みます）' : 'OFF（手動）。下の「自動進行」で ON にしてください', ''],
@@ -715,6 +716,10 @@
       case 'bgmPlay': await act('bgm', { file: $('#bgm-file').value, volume: Number($('#bgm-vol').value) }); break;
       case 'bgmStop': await act('bgm', { file: '' }); break;
       case 'replayEntries': await act('replayEntries'); break;
+      case 'clearAllLogins':
+        if (!confirm('全員のスマホをログアウトして、名前の一覧に戻します。\nテストでログインした分を消すためのボタンです（ポイントや名簿は消えません）。\n消したあと、ログインした人から順に参戦演出が出ます。\n\n※ 当日、参加者がログインし始めたあとは押さないでください。\nよろしいですか？')) break;
+        await act('clearAllLogins');
+        break;
       case 'cue': if ((await act('cue', { text: b.dataset.text })).ok) Z.toast('カンペを送りました', 'ok'); break;
       case 'cueSend': {
         const text = $('#cue-text').value.trim();
@@ -1003,6 +1008,7 @@
         ${F('会場画面の背景動画', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_toy.mp4', help: '音なしでくり返し流し、上にタイマーを重ねます' })}
         ${F('背景動画を流すとき', p + '.bgVideoWhen', 'select', { options: [['play', 'ゲーム中（説明・結果発表は除く）'], ['all', 'このゲームの間ずっと']] })}
         ${F('背景動画の明るさ', p + '.bgVideoOpacity', 'number', { step: 0.05, help: '0.1〜1（既定 0.75）。文字が読みにくければ下げる' })}
+        ${F('会場画面は指示とタイマーだけ', p + '.screenClockOnly', 'check', { help: '盤面・問題・答え合わせはスマホだけに出す（会場画面には映さない）' })}
         <div class="span-all muted" style="font-size:12px">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">効果音の差し替え（このゲームだけ）${Object.values(g.sounds || {}).filter(Boolean).length ? ` ・ ${Object.values(g.sounds).filter(Boolean).length}件` : ''}</summary>${soundTable(p + '.sounds', (C.design && C.design.sounds) || {}, '空欄＝全体の設定')}</details>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>

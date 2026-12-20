@@ -635,10 +635,12 @@ function setOnline(pid, delta) {
 }
 
 function loginPlayer(socket, p) {
-  if (socket.data.pid === p.id) return;
-  if (socket.data.pid) setOnline(socket.data.pid, -1);
-  socket.data.pid = p.id;
-  setOnline(p.id, +1);
+  if (socket.data.pid !== p.id) {
+    if (socket.data.pid) setOnline(socket.data.pid, -1);
+    socket.data.pid = p.id;
+    setOnline(p.id, +1);
+  }
+  // 同じスマホで選び直したときも、ログインの記録が消されていたら作り直す（運営画面で記録を消したあとなど）
   const L = store.live;
   if (!L.logins[p.id]) {
     L.logins[p.id] = { firstAt: Date.now(), avatar: '' };
@@ -648,6 +650,19 @@ function loginPlayer(socket, p) {
   // リハーサルのダミー参加者として入っていた人が、本物のスマホでつながったら本物のログインにする
   if (L.logins[p.id].bot) L.logins[p.id] = { firstAt: Date.now(), avatar: '' };
   L.logins[p.id].lastSeen = Date.now();
+}
+
+// 本番スタート前（ロビー）かどうか
+function beforeStart() {
+  const s = engine.scene();
+  return !store.live.eventStartedAt && (!s || s.type === 'lobby');
+}
+
+// ログインの記録を消す（次にログインしたとき、もう一度「参戦」演出が出る）
+function forgetLogin(pid) {
+  const L = store.live;
+  delete L.logins[pid];
+  L.loginOrder = (L.loginOrder || []).filter((x) => x !== pid);
 }
 
 // 進行をリセットしたあと、いまつながっているスマホを「ログイン済み」に戻す（再読み込みしなくてよいように）
@@ -746,9 +761,13 @@ io.on('connection', (socket) => {
       engine.changed();
       ok(cb, { token: p.token });
     });
-    socket.on('player:logout', (cb) => {
-      if (socket.data.pid) setOnline(socket.data.pid, -1);
+    // スマホの「名前を選び直す」。本番スタート前なら、ログインの記録も消す
+    // （名前を押しまちがえた人も、本人がログインし直したときも、参戦演出がちゃんと出るように）
+    socket.on('player:logout', (_payload, cb) => {
+      const pid = socket.data.pid;
+      if (pid) setOnline(pid, -1);
       socket.data.pid = null;
+      if (pid && beforeStart() && !engine.online.get(pid)) forgetLogin(pid);
       engine.changed();
       ok(cb);
     });
@@ -880,8 +899,21 @@ function adminAction(a) {
       return {};
     }
     case 'clearLogin': {
-      delete L.logins[a.pid];
-      L.loginOrder = L.loginOrder.filter((x) => x !== a.pid);
+      forgetLogin(a.pid);
+      engine.changed();
+      return {};
+    }
+    // 本番前に、テストでログインした分を全部消す：全員のスマホをログアウト（名前の一覧に戻す）。
+    // 当日みんながログインしたとき、一人ずつ「参戦」演出が出る
+    case 'clearAllLogins': {
+      L.logins = {};
+      L.loginOrder = [];
+      for (const sk of io.sockets.sockets.values()) {
+        if (sk.data.role !== 'player' || !sk.data.pid) continue;
+        setOnline(sk.data.pid, -1);
+        sk.data.pid = null;
+        sk.emit('logged_out');
+      }
       engine.changed();
       return {};
     }

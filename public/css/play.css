@@ -124,7 +124,7 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 
 /* パスポート */
 .passport { position: relative; border-radius: 18px; overflow: hidden; background: linear-gradient(140deg, #21467a, #0f2444 60%); border: 2px solid var(--gold); padding: 18px; }
-.passport::after { content: 'LIVANT'; position: absolute; right: -10px; bottom: -14px; font-size: 64px; font-weight: 900; letter-spacing: .2em; color: rgba(242,197,92,.12); }
+.passport::after { content: 'LIVANT'; position: absolute; right: -10px; bottom: -14px; font-size: 64px; font-weight: 900; letter-spacing: .2em; color: rgba(242,197,92,.12); pointer-events: none; }
 .passport .row { display: flex; gap: 16px; align-items: center; }
 .passport .avatar { width: 92px; height: 92px; font-size: 48px; border-radius: 14px; }
 .passport .nm { font-size: 26px; font-weight: 900; }
