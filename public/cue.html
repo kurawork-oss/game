@@ -7,7 +7,7 @@
 <title>LIVANT 進行タイマー</title>
 <link rel="stylesheet" href="/css/base.css">
 <style>
-  body { min-height: 100vh; background: #070c17; font-size: 15px; }
+  body { min-height: 100vh; background: #081529; font-size: 15px; }
   .hidden { display: none !important; }
   .wrap { max-width: 980px; margin: 0 auto; padding: 12px 14px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
   header { display: flex; align-items: center; gap: 12px; padding: 4px 2px; }
@@ -16,7 +16,7 @@
   header .now { margin-left: auto; font-family: var(--mono); font-size: clamp(26px, 7vw, 44px); font-weight: 800; letter-spacing: .04em; }
   .conn { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
   body.offline .conn { background: var(--danger); animation: blink 1s infinite; }
-  .card { background: #111b2e; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 14px 16px; }
+  .card { background: #132a4c; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 14px 16px; }
   .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .2em; color: var(--muted); }
 
   /* カンペ */
@@ -28,7 +28,7 @@
   .now-card { position: relative; overflow: hidden; }
   .now-card .meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(255,255,255,.08); color: var(--muted); }
-  .tag.gold { background: rgba(201,164,92,.18); color: var(--gold); }
+  .tag.gold { background: rgba(242,197,92,.18); color: var(--gold); }
   .tag.red { background: rgba(255,77,94,.18); color: var(--danger); }
   .now-card h1 { margin: 6px 0 2px; font-size: clamp(24px, 6vw, 40px); line-height: 1.2; }
   .remain { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
@@ -61,7 +61,7 @@
   .list td.t small { display: block; color: var(--muted); font-size: 11px; }
   .list td.d { font-family: var(--mono); color: var(--muted); text-align: right; white-space: nowrap; width: 1%; }
   .list tr.done td { opacity: .45; }
-  .list tr.cur td { background: rgba(201,164,92,.1); }
+  .list tr.cur td { background: rgba(242,197,92,.1); }
   .pin { color: var(--gold); font-size: 11px; }
   .nextop { font-size: 13px; color: var(--muted); }
   .nextop b { color: var(--text); }

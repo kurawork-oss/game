@@ -475,10 +475,10 @@ const waitFor = async (fn, label, ms = 4000) => {
 
   // ---------- ストーリー動画（同梱）と、保存済みタイムラインの初期値の更新 ----------
   {
-    const { seedContent, LEGACY_SCENE_DEFAULTS } = require('../lib/seed');
+    const { seedContent, LEGACY_SCENE_DEFAULTS, LEGACY_DESIGN_DEFAULTS } = require('../lib/seed');
     const seed = seedContent();
     const byId = Object.fromEntries(seed.scenes.map((s) => [s.id, s]));
-    for (const n of [2, 3, 4, 5, 6]) {
+    for (const n of [1, 2, 3, 4, 5, 6]) {
       const f = `vol${n}.mp4`;
       assert.ok(fs.statSync(path.join(__dirname, '..', 'media', f)).size > 1e6, `${f} が同梱されている`);
       assert.ok(seed.scenes.some((s) => s.video === f), `${f} がタイムラインで使われている`);
@@ -486,6 +486,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     // 動画はゲームとゲームの間：Vol.4 は MISSION 04 の直前、Vol.6 は FINAL MISSION のあと
     const order = seed.scenes.map((s) => s.video || s.gameId || s.id);
     const at = (x) => order.indexOf(x);
+    assert.ok(at('vol1.mp4') < at('g_toy'));
     assert.ok(at('g_toy') < at('vol2.mp4') && at('vol2.mp4') === at('g_kart') - 1);
     assert.ok(at('g_kart') < at('vol3.mp4') && at('vol3.mp4') === at('g_gesture') - 1);
     assert.ok(at('g_gesture') < at('vol4.mp4') && at('vol4.mp4') === at('g_monster') - 1);
@@ -496,15 +497,20 @@ const waitFor = async (fn, label, ms = 4000) => {
     const old = seedContent();
     for (const s of old.scenes) Object.assign(s, JSON.parse(JSON.stringify(LEGACY_SCENE_DEFAULTS[s.id] || {})));
     old.scenes.find((s) => s.id === 's07').title = '運営が付けた名前';
+    Object.assign(old.design, LEGACY_DESIGN_DEFAULTS, { accent: '#123456', gold: '#C9A45C' });
     fs.writeFileSync(path.join(TMP2, 'content.json'), JSON.stringify(old));
     fs.mkdirSync(path.join(TMP2, 'media'));
     fs.writeFileSync(path.join(TMP2, 'media', 'V06.mp4'), 'x');
     const r = require('child_process').spawnSync(process.execPath, ['-e', `
       const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
-      process.stdout.write(JSON.stringify(new Store().content.scenes));`],
+      const c = new Store().content; process.stdout.write(JSON.stringify({ scenes: c.scenes, design: c.design }));`],
     { env: { ...process.env, DATA_DIR: TMP2, MEDIA_DIR: path.join(TMP2, 'media') }, encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
-    const up = Object.fromEntries(JSON.parse(r.stdout).map((s) => [s.id, s]));
+    const out = JSON.parse(r.stdout);
+    const up = Object.fromEntries(out.scenes.map((s) => [s.id, s]));
+    assert.strictEqual(out.design.bg, seed.design.bg, '以前の初期色 → 新しい色');
+    assert.strictEqual(out.design.gold, seed.design.gold, '大文字の色コードでも同じ色なら更新');
+    assert.strictEqual(out.design.accent, '#123456', '運営が変えた色はそのまま');
     for (const id of ['s02', 's05', 's11', 's16', 's20']) {
       for (const k of Object.keys(LEGACY_SCENE_DEFAULTS[id])) assert.deepStrictEqual(up[id][k], byId[id][k], `${id}.${k} が新しい初期値になる`);
     }
@@ -515,7 +521,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     const saved = JSON.parse(fs.readFileSync(path.join(TMP2, 'content.json'), 'utf8'));
     assert.strictEqual(saved.scenes.find((s) => s.id === 's11').video, 'vol4.mp4', '更新した内容が保存される');
     fs.rmSync(TMP2, { recursive: true, force: true });
-    console.log('✓ ストーリー動画 Vol.2〜6（同梱・配置・保存済みデータの更新）');
+    console.log('✓ ストーリー動画 Vol.1〜6（同梱・配置）と、保存済みデータの更新（場面・色）');
   }
 
   console.log('\nALL TESTS PASSED');

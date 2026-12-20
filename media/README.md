@@ -8,7 +8,7 @@
 |---|---|
 | `bgm_lobby.mp3` | ログイン待機 |
 | `opening.mp3` | システム起動（オープニング曲） |
-| `vol1.mp4` | VO1 緊急招集（Vol.1・未着） |
+| `vol1.mp4` ✅ | Vol.1 緊急招集（3分）システム起動 → MISSION 01 |
 | `vol2.mp4` ✅ | Vol.2 犯人を追え（1分）MISSION 01 → 02 |
 | `vol3.mp4` ✅ | Vol.3 目撃者の証言（2分）MISSION 02 → 03 |
 | `mid_story.mp4` | 中間ストーリー（3分）※動画なしなら字幕カード |
