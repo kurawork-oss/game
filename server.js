@@ -438,12 +438,12 @@ function applyRoster(list, mode = 'replace') {
   });
   // チーム戦の回答代表者：名簿で「代表」の人。指定がなければ、前の代表者がまだチームにいればそのまま
   for (const t of c.teams) {
-    const i = list.findIndex((x, k) => x.leader && people[k].teamId === t.id);
+    const i = list.findIndex((x, k) => x.leader && people[k].teamId === t.id && x.role !== 'child' && x.competing !== false);
     const oldT = oldTeams.find((o) => o.id === t.id);
     const keep = oldT && oldT.leaderId && c.participants.some((p) => p.id === oldT.leaderId && p.teamId === t.id) ? oldT.leaderId : '';
     if (i >= 0) t.leaderId = people[i].id;
     else if (!t.leaderId && keep) t.leaderId = keep;
-    if (t.leaderId && !c.participants.some((p) => p.id === t.leaderId && p.teamId === t.id)) t.leaderId = '';
+    if (t.leaderId && !c.participants.some((p) => p.id === t.leaderId && p.teamId === t.id && p.role !== 'child' && p.competing !== false)) t.leaderId = '';
   }
   return { people };
 }
@@ -508,42 +508,70 @@ app.post('/api/import/roster-pack', requireAdmin, express.json({ limit: '60mb' }
 });
 
 // 本番データ一式（.zip）：中の BGM・画像・動画を media に（同じ名前は置き換え）、名簿ファイル（participants の入った .json）を参加者に反映
-const MAX_BUNDLE = 1536 * 1024 * 1024;
+// 先に全部を読んで確かめてから書き込む（途中で壊れていたら何も変えない）。本番中（本番スタート後）は名簿だけ読み込まない
+const MAX_BUNDLE = 1024 * 1024 * 1024;
 function importBundle(zipPath) {
   const zip = readZip(fs.readFileSync(zipPath));
   const skip = (n) => /(^|\/)__MACOSX\//.test(n) || /(^|\/)\./.test(n);
   const usable = zip.entries.filter((e) => !skip(e.name));
-  const total = usable.reduce((t, e) => t + e.usize, 0);
-  const st = storageInfo([]);
-  if (st.free != null && st.free < total + 50 * 1024 * 1024) throw new Error('保存先の空き容量が足りません');
-  const files = [];
   const skipped = [];
-  const rosters = [];
-  // 先にファイルを置く（名簿の写真がファイル名で指定されていても見つかるように）
+  const media = [];
+  let rosterPack = null;
+  let rosterFile = '';
+  // 1) 読んで確かめる（ここで失敗したら何も変わらない）
   for (const e of usable) {
     const base = e.name.split('/').pop();
-    if (path.extname(base).toLowerCase() === '.json') { rosters.push(e); continue; }
+    if (path.extname(base).toLowerCase() === '.json') {
+      let j = null;
+      try { j = JSON.parse(zip.read(e).toString('utf8').replace(/^\uFEFF/, '')); } catch (err) { if (/zip/.test(err.message)) throw err; j = null; }
+      if (!j || !Array.isArray(j.participants) || !j.participants.length) { skipped.push(base); continue; }
+      if (rosterPack) { skipped.push(base + '（名簿は1つだけ読み込みます）'); continue; }
+      rosterPack = j; rosterFile = base;
+      continue;
+    }
     const dest = mediaPath(base);
     const kind = kindOf(base);
     if (!dest || kind === 'other') { skipped.push(base); continue; }
-    const data = zip.read(e);
-    fs.writeFileSync(dest + '.tmp', data);
-    fs.renameSync(dest + '.tmp', dest);
-    files.push({ file: path.basename(dest), kind, size: data.length });
+    media.push({ e, dest, kind, data: zip.read(e) });
+  }
+  const L = store.live;
+  const live = L.sceneIndex > 0 && !(L.rehearsal && L.rehearsal.on); // 本番の進行中（ロビー以外の場面）
+  if (rosterPack && live) { skipped.push(`${rosterFile}（本番中は名簿を読み込みません。ロビーに戻してから読み込んでください）`); rosterPack = null; }
+  if (!media.length && !rosterPack) throw new Error('zip の中に、読み込める名簿ファイル・BGM・画像・動画がありません');
+  const total = media.reduce((t, m) => t + m.data.length, 0);
+  const st = storageInfo([]);
+  if (st.free != null && st.free < total + 50 * 1024 * 1024) throw new Error('保存先の空き容量が足りません');
+  // 2) 一時ファイルに書いてから、まとめて置き換える
+  const tmps = [];
+  try {
+    for (const m of media) { fs.writeFileSync(m.dest + '.bundle-tmp', m.data); tmps.push(m.dest + '.bundle-tmp'); }
+  } catch (err) {
+    for (const t of tmps) fs.rmSync(t, { force: true });
+    throw new Error('ファイルを保存できませんでした：' + err.message);
+  }
+  const files = [];
+  for (const m of media) {
+    const tmp = m.dest + '.bundle-tmp';
+    try {
+      fs.renameSync(tmp, m.dest);
+    } catch (err) {
+      // Windows で再生中のファイルは置き換えられないことがある → 上書きコピーを試す
+      try { fs.copyFileSync(tmp, m.dest); fs.rmSync(tmp, { force: true }); } catch (err2) {
+        fs.rmSync(tmp, { force: true });
+        skipped.push(`${path.basename(m.dest)}（使用中のため置き換えられませんでした）`);
+        continue;
+      }
+    }
+    files.push({ file: path.basename(m.dest), kind: m.kind, size: m.data.length });
   }
   existsCache.clear();
+  // 3) 名簿（写真がファイル名で指定されていても見つかるように、ファイルのあと）
   let roster = null;
-  for (const e of rosters) {
-    const base = e.name.split('/').pop();
-    let j = null;
-    try { j = JSON.parse(zip.read(e).toString('utf8').replace(/^\uFEFF/, '')); } catch (err) { j = null; }
-    if (!j || !Array.isArray(j.participants) || !j.participants.length) { skipped.push(base); continue; }
-    if (roster) { skipped.push(base + '（名簿は1つだけ読み込みます）'); continue; }
-    const r = importRosterPack(j);
-    if (r.error) throw new Error(`${base}：${r.error}`);
-    roster = { file: base, ...r };
+  if (rosterPack) {
+    const r = importRosterPack(rosterPack);
+    if (r.error) skipped.push(`${rosterFile}（${r.error}）`);
+    else roster = { file: rosterFile, ...r };
   }
-  if (!files.length && !roster) throw new Error('zip の中に、読み込める名簿ファイル・BGM・画像・動画がありません');
   engine.contentChanged();
   console.log(`[bundle] ファイル ${files.length}件${roster ? `・名簿 ${roster.count}人（写真 ${roster.photos}枚）` : ''}${skipped.length ? `・読み込まなかったもの ${skipped.length}件` : ''}`);
   return { files, roster, skipped };
@@ -669,7 +697,9 @@ io.on('connection', (socket) => {
     if (!L.video || L.video.cmdId !== cmdId || L.video.state === 'ended') return;
     L.video.state = 'ended';
     const s = engine.scene();
-    if (s && s.autoNext) engine.gotoScene(L.sceneIndex + 1);
+    const next = engine.scene(L.sceneIndex + 1);
+    // 「この場面の前で自動進行を止める」場面（最終ランキング）には、動画が終わっても自動では進まない
+    if (s && s.autoNext && next && !next.manualStart) engine.gotoScene(L.sceneIndex + 1);
     else engine.changed();
   });
   // 動画の長さ（自動進行で、動画が終わったことが届かないときの予備に使う）
@@ -843,13 +873,18 @@ function adminAction(a) {
       // リハーサルのダミー参加者（bot）のログインは消す
       const logins = Object.fromEntries(Object.entries(L.logins || {}).filter(([, v]) => !(v && v.bot)));
       const keep = { logins, loginOrder: (L.loginOrder || []).filter((pid) => logins[pid]) };
+      const prev = L.rehearsal || null;
       engine.clearTimer();
       store.resetLive();
       Object.assign(store.live, keep);
       if (on) {
         const speed = [1, 5, 10, 20, 60].includes(Number(a.speed)) ? Number(a.speed) : 1;
-        store.live.rehearsal = { on: true, speed, bots: a.bots !== false, startedAt: Date.now() };
-        if (store.content.meta.autoPilot === false) store.content.meta.autoPilot = true;
+        // リハーサルは自動進行で通す。終わったら、始める前の設定（自動／手動）に戻す
+        const prevAutoPilot = prev && prev.on ? prev.prevAutoPilot : store.content.meta.autoPilot !== false;
+        store.live.rehearsal = { on: true, speed, bots: a.bots !== false, startedAt: Date.now(), prevAutoPilot };
+        store.content.meta.autoPilot = true;
+      } else if (prev && prev.on && prev.prevAutoPilot === false) {
+        store.content.meta.autoPilot = false;
       }
       relogConnected();
       engine.rebuildKeyIndex();
@@ -864,6 +899,7 @@ function adminAction(a) {
       if (!t) return { error: 'チームが見つかりません' };
       const p = a.pid ? c.participants.find((x) => x.id === a.pid && x.teamId === t.id) : null;
       if (a.pid && !p) return { error: 'このチームの参加者ではありません' };
+      if (p && (p.role === 'child' || p.competing === false)) return { error: '子供・競技対象外の人は代表者にできません（大人を選んでください）' };
       t.leaderId = p ? p.id : '';
       engine.contentChanged();
       return {};

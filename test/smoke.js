@@ -104,18 +104,18 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(!('spots' in P.p11.state.me.play.questions[0]), 'targets hidden before reveal');
   assert.deepStrictEqual(P.p01.state.view.game.questions, [], 'public view has no pictures (screen shows clock only)');
   assert.ok(!JSON.stringify(P.p01.state.view).includes(toyCR.id), 'question not broadcast');
-  const early = await P.p01.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
-  assert.ok(early.ok, 'draft during countdown is allowed');
+  // カウントダウン中は丸を付けられない（スタートの合図まで待つ）
+  const early = await P.p01.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: 50, y: 50 });
+  assert.ok(!early.ok, 'no marks during the countdown');
   const r0 = await P.p01.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(!r0.ok || true);
   await sleep(3100);
   const taps = (q, idxs) => idxs.map((i) => ({ x: q.spots[i].x + 1, y: q.spots[i].y - 1 }));
-  let r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
+  const tapAll = async (s, q, list) => { for (const t of list) { const x = await s.call('player:tap', { gameId: 'g_toy', qId: q.id, x: t.x, y: t.y }); assert.ok(x.ok, x.error); } };
+  let r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: 50, y: 50 });
   assert.ok(!r.ok, 'other division picture rejected');
-  r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyAL.id, value: taps(toyAL, [3]).concat([{ x: 2, y: 2 }]) });
-  assert.ok(r.ok, r.error);
-  r = await P.p11.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: taps(toyCR, [0, 1, 2, 3, 4]) });
-  assert.ok(r.ok, r.error);
+  await tapAll(P.p07, toyAL, taps(toyAL, [3]).concat([{ x: 2, y: 2 }]));
+  await tapAll(P.p11, toyCR, taps(toyCR, [0, 1, 2, 3, 4]));
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(r.ok, r.error);
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });

@@ -359,7 +359,7 @@
     const myId = ME && ME.me ? ME.me.id : '';
     const marks = (taps || []).map((t) => {
       const who = t.by ? P(t.by) : null;
-      return `<span class="tap-mark ${t.by && t.by === myId ? 'mine' : ''}" style="left:${t.x}%;top:${t.y}%;--mc:${markColor(t.by || myId)}">${esc(who ? Z.initial(who) : '')}</span>`;
+      return `<span class="tap-mark ${t.by && t.by === myId ? 'mine' : ''}" data-mx="${t.x}" data-my="${t.y}" style="left:${t.x}%;top:${t.y}%;--mc:${markColor(t.by || myId)}">${esc(who ? Z.initial(who) : '')}</span>`;
     }).join('');
     const hit = new Set((res && res.hits) || []);
     const spots = revealed && q.spots ? q.spots.map((s, i) => `<span class="tap-spot ${hit.has(i) ? 'hit' : 'miss'}" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
@@ -670,7 +670,8 @@
   }
 
   // 丸を付ける／消す。位置は「絵が実際に表示されている部分」に対する割合（%）。
-  // サーバーで1つずつ足し引きするので、チームの何人かが同時に押しても丸は消えない
+  // 見えている丸の上をタップしたときだけ「消す」、それ以外は「付ける」。サーバーで1つずつ足し引きするので、
+  // チームの何人かが同じ違いを同時に押しても丸は消えない
   async function onTap(e, wrap) {
     const g = V && V.game;
     const q = findQ(wrap.dataset.tap);
@@ -678,6 +679,21 @@
     if (!g || !q || !img) return;
     const rect = img.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    let hitMark = null;
+    let best = 22; // 丸（直径32px）の上か、そのすぐ近く
+    wrap.querySelectorAll('.tap-mark:not(.pending)').forEach((m) => {
+      const r = m.getBoundingClientRect();
+      const d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY);
+      if (d <= best) { best = d; hitMark = m; }
+    });
+    if (hitMark) {
+      vibrate(15);
+      hitMark.classList.add('pending');
+      const r = await Z.emit(socket, 'player:tap', { gameId: g.id, qId: q.id, x: Number(hitMark.dataset.mx), y: Number(hitMark.dataset.my), remove: true });
+      hitMark.classList.remove('pending');
+      if (!r.ok) Z.toast(r.error, 'error');
+      return;
+    }
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     if (x < 0 || x > 100 || y < 0 || y > 100) return;

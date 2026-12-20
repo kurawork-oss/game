@@ -153,8 +153,20 @@ const waitFor = async (fn, label, ms = 4000) => {
   await act('setLeader', { teamId: 'tA', pid: 'p02' });
   await waitFor(() => !P.p02.state.me.play.watchOnly && P.p01.state.me.play.watchOnly, '代表者の切り替え');
   await act('setLeader', { teamId: 'tA', pid: 'p01' });
+  // 子供は代表者にできない。代表者が削除・別チームへ移動された（古い ID が残っている）チームは「代表者なし」＝全員が操作できる
+  r = await admin.call('admin:action', { type: 'setLeader', teamId: 'tA', pid: 'p05' });
+  assert.ok(!r.ok && /子供/.test(r.error), '子供は代表者にできない');
+  {
+    const teams = JSON.parse(JSON.stringify(C().teams));
+    teams.find((t) => t.id === 'tA').leaderId = 'p_deleted';
+    await act('saveContent', { key: 'teams', value: teams });
+    await waitFor(() => !P.p02.state.me.play.watchOnly && !P.p01.state.me.play.watchOnly && P.p02.state.me.play.canSubmit, '古い代表者 ID のチームは全員が操作できる');
+    assert.strictEqual(P.p02.state.me.play.leaderName, '');
+    assert.strictEqual(P.p02.state.me.team.leaderId, '');
+  }
+  await act('setLeader', { teamId: 'tA', pid: 'p01' });
   await act('do', { id: 'result' });
-  console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・その場で代表者を変更）');
+  console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・その場で代表者を変更・子供は代表者にしない・削除された代表者は無効）');
 
   // ---------- 間違い探し：丸はチーム全員で付けて全員に共有・提出は代表者・指のずれも当たり ----------
   {
@@ -169,7 +181,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(!pq.spots || !pq.spots.length, '答えの位置はスマホに送らない');
     const q = toy.questions.find((x) => x.id === pq.id);
     const [s1, s2, s3] = q.spots;
-    const tap = (who, x, y, qid = q.id) => P[who].call('player:tap', { gameId: 'g_toy', qId: qid, x, y });
+    const tap = (who, x, y, qid = q.id, remove = false) => P[who].call('player:tap', { gameId: 'g_toy', qId: qid, x, y, remove });
     const marks = (who, qid = q.id) => ((P[who].state.me.play.drafts || {})[qid] || {}).value || [];
     // 代表者ではない p02 が、1か所目を少しずらして押す（データの円の 1.3 倍の位置）
     r = await tap('p02', s1.x + s1.r * 1.3, s1.y);
@@ -180,9 +192,23 @@ const waitFor = async (fn, label, ms = 4000) => {
     r = await tap('p01', s2.x, s2.y); assert.ok(r.ok, r.error);
     r = await tap('p05', s3.x, s3.y); assert.ok(r.ok, r.error);
     // 同じ丸をもう一度押すと消える → もう一度付ける
-    r = await tap('p01', s2.x + 0.5, s2.y); assert.ok(r.ok && r.removed, '同じ丸をタップすると消える');
+    // 2人がほぼ同じ所を同時に押しても、丸は消えない（重ならないように1つにまとめる）
+    r = await tap('p02', s2.x + 0.8, s2.y); assert.ok(r.ok && r.dup && !r.removed, '同じ所を押しても消えない：' + JSON.stringify(r));
+    assert.strictEqual(marks('p01').length, 3);
+    // ほかの人が付けたばかり（1.5秒以内）の丸は、消すタップでも消さない
+    const s2mark = marks('p01').find((t) => t.by === 'p01' && Math.abs(t.x - s2.x) < 0.01);
+    r = await tap('p02', s2mark.x, s2mark.y, q.id, true); assert.ok(r.ok && !r.removed && r.recent, '付けたばかりの丸は守る：' + JSON.stringify(r));
+    // 自分の丸は、丸の上をタップすると消える → もう一度付ける
+    r = await tap('p01', s2mark.x, s2mark.y, q.id, true); assert.ok(r.ok && r.removed, '丸の上をタップすると消える');
     await waitFor(() => marks('p02').length === 2, '消えたのも共有');
     r = await tap('p01', s2.x, s2.y); assert.ok(r.ok && !r.removed);
+    // 古いページ（丸の一覧ごと送る）からの上書きは受け付けない（ほかの人の丸が消えるため）
+    r = await P.p02.call('player:draft', { gameId: 'g_toy', qId: q.id, value: [] });
+    assert.ok(!r.ok && /読み込み直/.test(r.error), '丸の一覧の上書きは不可');
+    await sleep(1600);
+    // 1.5秒たてば、ほかの人の丸も消せる（消して付け直す）
+    r = await tap('p02', s2.x, s2.y, q.id, true); assert.ok(r.ok && r.removed, 'ほかの人の丸も消せる');
+    r = await tap('p01', s2.x, s2.y); assert.ok(r.ok);
     // 違いのない所（どの違いからも遠い所）
     const far = [];
     for (let x = 3; x < 100 && far.length < 12; x += 6) for (let y = 3; y < 100 && far.length < 12; y += 9) {
@@ -217,7 +243,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(mine && mine.spots.length === 10 && mine.teams.some((t) => t.tid === 'tA' && t.marks.length === 4 && t.hits.length === 3), '会場画面に答えとチームの丸');
     scr.close();
     await act('do', { id: 'result' });
-    console.log('✓ 間違い探し（チーム全員が丸を付けて全員に共有・同じ丸で消える・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
+    console.log('✓ 間違い探し（チーム全員が丸を付けて全員に共有・同時に押しても消えない・丸の上で消す・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
   }
 
   // ---------- 子供は個人戦に出ない ----------
@@ -357,6 +383,23 @@ const waitFor = async (fn, label, ms = 4000) => {
     console.log('✓ 名簿ファイル・貼り付けの「代表者」（読み直しても引き継ぐ）');
   }
 
+  // ---------- 「○秒後に自動で次へ」の設定があっても、最終ランキングの前では止まる ----------
+  {
+    const scenes = JSON.parse(JSON.stringify(C().scenes));
+    const i16 = scenes.findIndex((x) => x.id === 's16');
+    scenes[i16].autoNextSec = 1;
+    scenes[i16].video = '';
+    await act('saveContent', { key: 'scenes', value: scenes });
+    await act('goto', { index: i16 });
+    await sleep(2500);
+    assert.strictEqual(A().live.sceneIndex, i16, '「○秒後に自動で次へ」でも最終ランキングには進まない');
+    scenes[i16].autoNextSec = 0;
+    scenes[i16].video = 'vol6.mp4';
+    await act('saveContent', { key: 'scenes', value: scenes });
+    await act('goto', { index: 0 });
+    console.log('✓ 「○秒後に自動で次へ」の設定があっても、最終ランキングの前で止まる');
+  }
+
   // ---------- 本番データ一式（.zip）：名簿ファイル（写真つき）・BGM・画像をまとめて読み込む ----------
   {
     const zlib = require('zlib');
@@ -413,13 +456,29 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(naka.photo, 'しゃしん.png', '名簿の写真をファイル名で指定');
     assert.ok(/^agent-.+\.png$/.test(C().participants.find((p) => p.name === '前田社長').photo));
     assert.strictEqual(C().teams.find((t) => t.name === '東京一家').leaderId, naka.id, '代表者');
+    // 本番の進行中（ロビー以外の場面）は、名簿は読み込まない（その場で変えた代表者などが元に戻らないように）。ファイルは読み込む
+    await act('goto', { index: 2 });
+    const zip2 = makeZip([
+      { name: 'roster.json', data: JSON.stringify({ participants: [{ team: 'X', name: 'だれか', role: 'adult' }] }) },
+      { name: 'bgm_test3.mp3', data: Buffer.alloc(100, 1) },
+    ]);
+    const up2 = await fetch(`${URL}/api/upload/chunk?id=ubundle3&name=b2.zip&offset=0&total=${zip2.length}`, { method: 'PUT', headers: H3, body: zip2 }).then((x) => x.json());
+    assert.ok(up2.done && up2.bundle && !up2.bundle.roster && up2.bundle.files.length === 1 && up2.bundle.skipped.some((x) => /本番中/.test(x)), JSON.stringify(up2));
+    assert.strictEqual(C().participants.length, 4, '名簿はそのまま');
+    await act('goto', { index: 0 });
+    // 中身が壊れた zip（CRC が合わない）は何も変えない
+    const zip3 = makeZip([{ name: 'bgm_test4.mp3', data: Buffer.alloc(100, 2) }]);
+    zip3[30 + 'bgm_test4.mp3'.length + 5] ^= 0xff;
+    const bad3 = await fetch(`${URL}/api/upload/chunk?id=ubundle4&name=b3.zip&offset=0&total=${zip3.length}`, { method: 'PUT', headers: H3, body: zip3 });
+    assert.strictEqual(bad3.status, 400);
+    assert.ok(!fs.existsSync(path.join(TMP, 'media', 'bgm_test4.mp3')), '壊れた zip のファイルは保存しない');
     // 壊れた zip はエラー（何も変えない）
     const badZip = Buffer.from('this is not a zip file at all, really');
     const bad2 = await fetch(`${URL}/api/upload/chunk?id=ubundle2&name=bad.zip&offset=0&total=${badZip.length}`, { method: 'PUT', headers: H3, body: badZip });
     assert.strictEqual(bad2.status, 400);
     assert.ok(/zip/.test((await bad2.json()).error));
     assert.strictEqual(C().participants.length, 4);
-    console.log('✓ 本番データ一式（.zip）：名簿・写真・代表者・BGM・画像をまとめて読み込み（Mac・Windows の zip・不要なファイルは読み込まない・壊れた zip はエラー）');
+    console.log('✓ 本番データ一式（.zip）：名簿・写真・代表者・BGM・画像をまとめて読み込み（Mac・Windows の zip・不要なファイルは読み込まない・本番中は名簿を読まない・壊れた zip は何も変えない）');
   }
 
   admin.close(); view.close();

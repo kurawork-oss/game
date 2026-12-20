@@ -416,7 +416,7 @@
     const adults = people.filter((p) => p.role !== 'child');
     const photos = people.filter((p) => p.photo && have.has(p.photo)).length;
     const teams = C.teams.filter((t) => people.some((p) => p.teamId === t.id));
-    const leaders = teams.filter((t) => t.leaderId && people.some((p) => p.id === t.leaderId && p.teamId === t.id)).length;
+    const leaders = teams.filter((t) => t.leaderId && people.some((p) => p.id === t.leaderId && p.teamId === t.id && p.role !== 'child' && p.competing !== false)).length;
     const needLeader = C.meta.teamSubmit === 'leader' && C.games.some((g) => g.scope === 'team');
     const miss = [...new Map(requiredFiles().filter((r) => !have.has(r.file)).map((r) => [r.file, r])).values()];
     const logins = L.logins || {};
@@ -451,15 +451,15 @@
   function leadersHTML() {
     if (C.meta.teamSubmit !== 'leader') return '';
     const rows = C.teams.map((t) => {
-      const members = C.participants.filter((p) => p.teamId === t.id && p.competing !== false);
-      const leader = C.participants.find((p) => p.id === t.leaderId);
+      const members = C.participants.filter((p) => p.teamId === t.id && p.competing !== false && p.role !== 'child');
+      const leader = members.find((p) => p.id === t.leaderId);
       const on = leader && A.online[leader.id];
       const rh = A.live.rehearsal;
       const bot = leader && !on && rh && rh.on && rh.bots && A.live.logins && A.live.logins[leader.id] && A.live.logins[leader.id].bot;
       const state = !leader ? '<span class="tag gold">代表者なし（チーム全員が回答できます）</span>'
         : on ? '<span class="tag ok">接続中</span>' : bot ? '<span class="tag gold">リハーサル：ダミーが回答</span>' : '<span class="tag ng">⚠ スマホがつながっていません</span>';
       return `<div class="leader-row"><span class="team-dot" style="background:${esc(t.color)}"></span><b>${esc(t.name)}</b>
-        <select data-setleader="${esc(t.id)}"><option value="">（代表者なし）</option>${members.map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}${A.online[p.id] ? '' : '（未接続）'}</option>`).join('')}</select>${state}</div>`;
+        <select data-setleader="${esc(t.id)}"><option value="">（代表者なし）</option>${members.map((p) => `<option value="${esc(p.id)}" ${leader && leader.id === p.id ? 'selected' : ''}>${esc(p.name)}${A.online[p.id] ? '' : '（未接続）'}</option>`).join('')}</select>${state}</div>`;
     }).join('');
     return `<div class="ctrl-group leaders"><span class="lbl">回答代表者</span><div style="flex:1">${rows}
       <div class="muted" style="font-size:11px;margin-top:4px">代表者のスマホが使えないときは、ここで別の人に変えるか、下の回答状況の「代理回答」で運営が入力できます。</div></div></div>`;
@@ -1158,7 +1158,7 @@
     const teams = C.teams.map((t, i) => `<tr><td><input data-bind="teams.${i}.name" value="${esc(t.name)}"></td><td><input data-bind="teams.${i}.unit" value="${esc(t.unit || '')}" placeholder="LION など"></td>
       <td><select data-bind="teams.${i}.division">${DIV_OPTS.map(([v, l]) => `<option value="${v}" ${(t.division || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input type="color" data-bind="teams.${i}.color" value="${esc(t.color || '#888888')}"></td>
-      <td><select data-bind="teams.${i}.leaderId"><option value="">（なし）</option>${C.participants.filter((p) => p.teamId === t.id).map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
+      <td><select data-bind="teams.${i}.leaderId"><option value="">（なし）</option>${C.participants.filter((p) => p.teamId === t.id && p.role !== 'child' && p.competing !== false).map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
       <td class="mono">${C.participants.filter((p) => p.teamId === t.id).length}人</td><td>${opBtns('teams', i, { dup: false })}</td></tr>`).join('');
     const people = C.participants.map((p, i) => {
       const lg = L.logins[p.id];
