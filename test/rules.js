@@ -567,7 +567,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     console.log('✓ 本番データ一式（.zip）：名簿・写真・代表者・BGM・画像をまとめて読み込み（Mac・Windows の zip・不要なファイルは読み込まない・本番中は名簿を読まない・壊れた zip は何も変えない）');
   }
 
-  // ---------- 本番の名簿ファイル（lib/data/roster.json。GitHub には置かない）を保存済みのデータに入れる ----------
+  // ---------- 本番の名簿ファイル（lib/data/roster.json）を保存済みのデータに入れる ----------
   {
     const { realRoster } = require('../lib/seed');
     const RD = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-rosterfile-'));
@@ -684,7 +684,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(c.participants.every((p) => p.photo === ''), '無い画像は指定しない');
     for (const d of [RD, D0, D1, D2, D3, D4, D5]) fs.rmSync(d, { recursive: true, force: true });
     if (prevEnv === undefined) delete process.env.ROSTER_FILE; else process.env.ROSTER_FILE = prevEnv;
-    console.log('✓ 本番の名簿ファイル（GitHub には置かない）：初期データ・サンプルの名簿は入れ替え（ID・ログインは引き継ぎ）・読み込み済みの名簿は写真と代表者だけ補う・本番の進行中は入れ替えない');
+    console.log('✓ 本番の名簿ファイル（lib/data/roster.json）：初期データ・サンプルの名簿は入れ替え（ID・ログインは引き継ぎ）・読み込み済みの名簿は写真と代表者だけ補う・本番の進行中は入れ替えない');
   }
 
   admin.close(); view.close();
