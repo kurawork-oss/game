@@ -346,7 +346,7 @@ app.get('/api/export/results.csv', requireAdmin, (req, res) => {
 // ---------------------------------------------------------------
 // 名簿インポート（スプレッドシートからコピー＆ペースト）
 // ---------------------------------------------------------------
-const TEAM_COLORS = ['#e8b04a', '#4aa3e8', '#e8566e', '#5fd08a', '#a879f0', '#f08a3c'];
+const TEAM_COLORS = ['#d9b45f', '#5b7fc4', '#c8473c', '#5fae7a', '#9a7fd1', '#d98a3c'];
 // 事業部の表記ゆれをそろえる（CR / Alliance / HR。アライアンス・ｱﾗｲｱﾝｽ なども Alliance に）
 function normDivision(v) {
   const t = String(v || '').normalize('NFKC').trim();
@@ -690,7 +690,7 @@ function sendCheer(pid, { e } = {}) {
   const p = engine.participant(pid);
   if (!p) return { error: '参加者が見つかりません' };
   const t = engine.team(p.teamId) || {};
-  const msg = { e, name: p.name, color: t.color || '#4fc8ec' };
+  const msg = { e, name: p.name, color: t.color || '#d6b46a' };
   for (const sk of io.sockets.sockets.values()) if (sk.data.role === 'screen') sk.emit('cheer', msg);
   return {};
 }

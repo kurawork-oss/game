@@ -68,6 +68,13 @@ const waitFor = async (fn, label, ms = 4000) => {
   legacyKart.questions = legacyKart.questions.filter((q) => q.division !== 'HR');
   legacyKart.rules = legacyKart.rules.map((r) => r.replace('CR・アライアンス・HR は', 'CR・アライアンスは'));
   legacy.teams.find((t) => t.id === 'tA').division = 'CR';
+  // 以前のデータ：紋章なし・以前のチーム色（福岡BOYZ だけ運営が色を変えていた）・以前の青い画面の色
+  for (const t of legacy.teams) t.logo = '';
+  legacy.characters.find((x) => x.id === 'hayato').color = '#58d3ff';
+  Object.assign(legacy.teams.find((t) => t.id === 'tA'), { color: '#e8b04a' });
+  Object.assign(legacy.teams.find((t) => t.id === 'tB'), { color: '#123456' });
+  Object.assign(legacy.teams.find((t) => t.id === 'tC'), { color: '#E8566E' });
+  Object.assign(legacy.design, { bg: '#0b1e38', panel: '#13294b', gold: '#f2c55c', accent: '#4fc8ec', danger: '#ff5c6c', text: '#f5f8fc' });
   // 以前のエンディング（動画 ending.mp4・曲はくり返し・180秒）
   const legacyEnd = legacy.scenes.find((s) => s.type === 'ending');
   Object.assign(legacyEnd, { video: 'ending.mp4', duration: 180 });
@@ -117,6 +124,18 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(toy.tapTolerance, 1.6);
     assert.ok(/みんなが丸を付けられ/.test(toy.rules[2]), toy.rules[2]);
     // HR（東京一家）
+    // チームの紋章と黒金の色
+    assert.ok(C().upgradesApplied.includes('2026-12-21-team-emblems'));
+    const tm = (name) => C().teams.find((t) => t.name === name);
+    assert.strictEqual(tm('東京一家').logo, '/assets/livant/emblem_tokyo.webp', '東京一家の紋章');
+    assert.strictEqual(tm('福岡BOYZ').logo, '/assets/livant/emblem_fukuoka.webp');
+    assert.strictEqual(tm('AAガールズ').logo, '/assets/livant/emblem_alliance.webp');
+    assert.strictEqual(tm('東京一家').color, '#d9b45f', '以前の初期色 → 紋章に合わせた色');
+    assert.strictEqual(tm('AAガールズ').color, '#c8473c', '大文字の色コードでも更新');
+    assert.strictEqual(tm('福岡BOYZ').color, '#123456', '運営が変えた色はそのまま');
+    assert.strictEqual(C().characters.find((x) => x.id === 'hayato').color, '#d6b46a', 'AIハヤトの丸枠は金');
+    const sd = seedContent().design;
+    for (const k of ['bg', 'panel', 'gold', 'accent', 'danger', 'text']) assert.strictEqual(C().design[k], sd[k], `画面の色 ${k} は黒と金に`);
     assert.ok(C().upgradesApplied.includes('2026-12-21-hr-division'));
     assert.strictEqual(C().teams.find((t) => t.name === '東京一家').division, 'HR', '東京一家は HR');
     const hrToy = toy.questions.filter((q) => q.division === 'HR');
@@ -161,6 +180,9 @@ const waitFor = async (fn, label, ms = 4000) => {
     P[pid] = s;
   }
   await waitFor(() => P.p07.state.me, 'me arrives');
+  // スマホ・会場画面にもチームの紋章が届く
+  assert.ok(P.p07.state.me.team && /^\/assets\/livant\/emblem_\w+\.webp$/.test(P.p07.state.me.team.logo), 'スマホにチームの紋章');
+  assert.ok(P.p07.state.view.teams.every((t) => /emblem_\w+\.webp$/.test(t.logo)), '全チームの紋章');
 
   // ---------- チーム戦：回答代表者のスマホだけ ----------
   await act('setLeader', { teamId: 'tA', pid: 'p01' });

@@ -53,7 +53,7 @@
     el.style.left = `${right ? 93.4 + Math.random() * 2.6 : 4 + Math.random() * 2.6}%`;
     el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 50)}px`);
     el.style.setProperty('--dur', `${(3.2 + Math.random() * 1.3).toFixed(2)}s`);
-    el.style.setProperty('--team', c.color || '#4fc8ec');
+    el.style.setProperty('--team', c.color || '#d6b46a');
     el.innerHTML = `<span class="ce">${esc(c.e)}</span><span class="cn">${esc(c.name)}</span>`;
     el.addEventListener('animationend', () => el.remove());
     layer.appendChild(el);
@@ -64,7 +64,7 @@
   // 紙吹雪（canvas）。強さ＝粒の数。数秒で自然に消える
   let confettiParts = [];
   let confettiRun = false;
-  const CONFETTI_COLORS = ['#f2c55c', '#4fc8ec', '#ff5c6c', '#7ee081', '#ffffff', '#c78bff', '#ff9f43'];
+  const CONFETTI_COLORS = ['#d6b46a', '#f3dea4', '#8c6a34', '#ffffff', '#c8473c', '#5b7fc4', '#ead39b'];
   function confetti(n = 220, from = 'top') {
     if (V && V.meta && V.meta.confetti === false) return;
     const cv = $('#confetti');
@@ -261,7 +261,7 @@
     return `<div class="lobby-count">AGENTS ONLINE <b>${joined}</b> / ${comp.length}</div>
       <div class="lobby-teams">${V.teams.map((t) => `
         <div class="lobby-team panel" style="--team:${esc(t.color)}">
-          <h3><span style="color:${esc(t.color)}">■</span>${esc(t.name)}<small>${esc(t.unit || '')}</small></h3>
+          <h3>${Z.emblem(t)}${esc(t.name)}<small>${esc(t.unit || '')}</small></h3>
           ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined ? 'joined' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${esc(p.agentId || '')}</small></div>`).join('')}
         </div>`).join('')}</div>`;
   }
@@ -297,6 +297,7 @@
       if (i) parts.push('<div class="vs-x">VS</div>');
       const members = V.participants.filter((p) => p.teamId === t.id && p.competing);
       parts.push(`<div class="vs-team" style="--team:${esc(t.color)};animation-delay:${i * 0.25}s">
+        ${Z.emblem(t, 'vs-emblem')}
         <div class="vs-unit">${esc(t.unit || '')}</div>
         <div class="vs-name">${esc(t.name)}</div>
         <div class="vs-members">${members.map((p) => `<div class="vs-member">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
@@ -382,7 +383,7 @@
       const marks = q.teams.map((t) => (t.marks || []).map((m) => `<span class="team-mark" style="left:${m.x}%;top:${m.y}%;--team:${esc((T(t.tid) || {}).color || '#fff')}"></span>`).join('')).join('');
       const rows = q.teams.map((t) => {
         const tm = T(t.tid) || {};
-        return `<div class="sol-team" style="--team:${esc(tm.color || '#fff')}"><span class="dot"></span><b>${esc(tm.name || '')}</b><span class="n">${(t.hits || []).length} / ${(q.spots || []).length} か所</span><span class="pt">+${t.score} COIN</span></div>`;
+        return `<div class="sol-team" style="--team:${esc(tm.color || '#fff')}">${tm.logo ? Z.emblem(tm) : '<span class="dot"></span>'}<b>${esc(tm.name || '')}</b><span class="n">${(t.hits || []).length} / ${(q.spots || []).length} か所</span><span class="pt">+${t.score} COIN</span></div>`;
       }).join('');
       return `<div class="sol-col"><div class="sol-head">${esc(q.division === 'Alliance' ? 'アライアンス' : q.division || '')} の絵</div>
         <div class="sol-pic"><div class="tap-img sol-img" style="--ar:${1 / aspect}"><img src="${esc(q.image2 || q.image)}" alt="">${spots}${marks}</div></div>
@@ -478,7 +479,7 @@
     const pr = g.progress;
     if (g.mode === 'sheet') return '';
     const list = g.scope === 'team'
-      ? V.teams.map((t) => `<span class="team-pill ${pr.subjects.includes(t.id) ? '' : 'wait'}" style="--team:${esc(t.color)}">${esc(t.name)}${pr.subjects.includes(t.id) ? ' ✓' : ''}</span>`).join('')
+      ? V.teams.map((t) => `<span class="team-pill ${pr.subjects.includes(t.id) ? '' : 'wait'}" style="--team:${esc(t.color)}">${Z.emblem(t)}${esc(t.name)}${pr.subjects.includes(t.id) ? ' ✓' : ''}</span>`).join('')
       : pr.subjects.map((sid) => Z.avatar(P(sid))).join('');
     return `<div style="display:flex;align-items:center;gap:24px"><span>回答 <b>${pr.answered}</b> / ${pr.total}</span><span class="answered-list">${list}</span></div>`;
   }
@@ -509,7 +510,7 @@
     if (!g || g.mode !== 'sheet' || !['play', 'closed'].includes(g.phase)) return '';
     const subs = g.progress ? g.progress.subjects : [];
     if (g.scope === 'team') {
-      return V.teams.map((t) => `<div class="submit-row ${subs.includes(t.id) ? 'done' : ''}" style="--team:${esc(t.color)}">${esc(t.name)}<span class="st">${subs.includes(t.id) ? 'SUBMITTED ✓' : 'THINKING…'}</span></div>`).join('');
+      return V.teams.map((t) => `<div class="submit-row ${subs.includes(t.id) ? 'done' : ''}" style="--team:${esc(t.color)}">${Z.emblem(t)}${esc(t.name)}<span class="st">${subs.includes(t.id) ? 'SUBMITTED ✓' : 'THINKING…'}</span></div>`).join('');
     }
     return `<div class="progress">提出 <b>${subs.length}</b> / ${g.progress ? g.progress.total : 0}</div>`;
   }
@@ -644,9 +645,9 @@
       return `<div class="wanted-wrap">${head}<div class="team-rank">${list.map((r, i) => {
         const t = T(r.tid) || {};
         const show = revealed(i);
-        const h = show ? 120 + (r.score / max) * 480 : 120;
+        const h = show ? 90 + (r.score / max) * 280 : 90; // 紋章の分だけ低く（1080px に収まる高さ）
         return `<div class="team-col ${show ? '' : 'hidden-t'}" style="--team:${esc(t.color)};order:${i === 0 ? 2 : i === 1 ? 1 : 3}">
-          <div class="trk">${show ? r.rank + '位' : '?'}</div><div class="tu">${esc(t.unit || '')}</div><div class="tn">${esc(t.name)}</div>
+          <div class="trk">${show ? r.rank + '位' : '?'}</div>${Z.emblem(t, 't-emblem')}<div class="tu">${esc(t.unit || '')}</div><div class="tn">${esc(t.name)}</div>
           <div class="bar" style="height:${h}px">${show ? esc(r.score) : ''}</div></div>`;
       }).join('')}</div><div class="muted" style="text-align:center;font-size:20px">${V.meta.teamScoreMode === 'sum' ? 'メンバー個人COINの合計' : 'メンバー個人COINの平均'}＋チーム獲得COIN</div></div>`;
     }
@@ -687,7 +688,7 @@
     const team = V.scores.teams[0] ? T(V.scores.teams[0].tid) : null;
     const jr = V.scores.junior[0] ? P(V.scores.junior[0].pid) : null;
     const cards = [];
-    if (team) cards.push(`<div class="award-card panel" style="border-color:${esc(team.color)}"><div class="al">BEST UNIT</div><div class="an">${esc(team.name)}</div></div>`);
+    if (team) cards.push(`<div class="award-card panel" style="border-color:${esc(team.color)}"><div class="al">BEST UNIT</div><div class="an">${Z.emblem(team)}${esc(team.name)}</div></div>`);
     if (jr) cards.push(`<div class="award-card panel"><div class="al">JUNIOR AGENT AWARD</div><div class="an">${esc(jr.name)}</div></div>`);
     for (const a of s.specialAwards || []) cards.push(`<div class="award-card panel"><div class="al">SPECIAL</div><div class="an">${esc(a)}</div></div>`);
     return `<div class="awards"><div class="center-col" style="height:auto"><div class="code-label">AWARD CEREMONY</div></div>
@@ -728,7 +729,7 @@
     const teams = V.teams.map((t) => {
       const members = V.participants.filter((p) => p.teamId === t.id)
         .map((p) => `<p>${esc(p.name)}${t.leaderId === p.id ? '<small>LEADER</small>' : ''}</p>`).join('');
-      return `<div class="cr-team"><h5 style="color:${esc(t.color || '#f2c55c')}">${esc(t.name)}</h5>${t.unit ? `<div class="cr-unit">${esc(t.unit)}</div>` : ''}${members}</div>`;
+      return `<div class="cr-team"><h5 style="color:${esc(t.color || '#d6b46a')}">${Z.emblem(t)}${esc(t.name)}</h5>${t.unit ? `<div class="cr-unit">${esc(t.unit)}</div>` : ''}${members}</div>`;
     }).join('');
     const extra = (s.credits || []).map((l) => String(l || '').trim()).filter(Boolean)
       .map((l) => (l.startsWith('#') ? `<h4>${esc(l.replace(/^#+\s*/, ''))}</h4>` : `<p>${esc(l)}</p>`)).join('');
@@ -836,7 +837,7 @@
     const el = document.createElement('div');
     el.className = 'entry-mini';
     el.style.setProperty('--team', t.color || '#c9a45c');
-    el.innerHTML = `${Z.avatar(p)}<span><b>${esc(p.name)}</b> 参戦</span>`;
+    el.innerHTML = `${Z.avatar(p)}<span><b>${esc(p.name)}</b> 参戦</span>${t.logo ? Z.emblem(t) : ''}`;
     box.appendChild(el);
     setTimeout(() => el.classList.add('out'), 3200);
     setTimeout(() => el.remove(), 3800);
@@ -884,6 +885,7 @@
         </svg>
         <div class="ss-fig${p.photo ? '' : ' none'}">${fig}</div>
         <div class="ss-text">
+          ${t.logo ? Z.emblem(t, 'ss-emblem') : ''}
           ${t.unit || t.name ? `<div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>` : ''}
           <div class="ss-name" style="font-size:${nameSize}px"><span>${esc(name)}</span></div>
           <div class="ss-join"><span>参戦!!</span></div>

@@ -463,7 +463,7 @@
       const bot = leader && !on && rh && rh.on && rh.bots && A.live.logins && A.live.logins[leader.id] && A.live.logins[leader.id].bot;
       const state = !leader ? '<span class="tag gold">代表者なし（チーム全員が回答できます）</span>'
         : on ? '<span class="tag ok">接続中</span>' : bot ? '<span class="tag gold">リハーサル：ダミーが回答</span>' : '<span class="tag ng">⚠ スマホがつながっていません</span>';
-      return `<div class="leader-row"><span class="team-dot" style="background:${esc(t.color)}"></span><b>${esc(t.name)}</b>
+      return `<div class="leader-row">${Z.emblem({ ...t, logo: t.logo ? mediaSrc(t.logo) : '' })}<b>${esc(t.name)}</b>
         <select data-setleader="${esc(t.id)}"><option value="">（代表者なし）</option>${members.map((p) => `<option value="${esc(p.id)}" ${leader && leader.id === p.id ? 'selected' : ''}>${esc(p.name)}${A.online[p.id] ? '' : '（未接続）'}</option>`).join('')}</select>${state}</div>`;
     }).join('');
     return `<div class="ctrl-group leaders"><span class="lbl">回答代表者</span><div style="flex:1">${rows}
@@ -1174,7 +1174,7 @@
   function peopleHTML() {
     const L = A ? A.live : { logins: {} };
     const teamOpts = [['', '（未所属）'], ...C.teams.map((t) => [t.id, t.name])];
-    const teams = C.teams.map((t, i) => `<tr><td><input data-bind="teams.${i}.name" value="${esc(t.name)}"></td><td><input data-bind="teams.${i}.unit" value="${esc(t.unit || '')}" placeholder="LION など"></td>
+    const teams = C.teams.map((t, i) => `<tr><td><input data-bind="teams.${i}.name" value="${esc(t.name)}"></td><td><input data-bind="teams.${i}.logo" value="${esc(t.logo || '')}" list="dl-image" placeholder="紋章の画像（任意）" style="width:150px"></td><td><input data-bind="teams.${i}.unit" value="${esc(t.unit || '')}" placeholder="LION など"></td>
       <td><select data-bind="teams.${i}.division">${DIV_OPTS.map(([v, l]) => `<option value="${v}" ${(t.division || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input type="color" data-bind="teams.${i}.color" value="${esc(t.color || '#888888')}"></td>
       <td><select data-bind="teams.${i}.leaderId"><option value="">（なし）</option>${C.participants.filter((p) => p.teamId === t.id && p.role !== 'child' && p.competing !== false).map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
@@ -1194,7 +1194,7 @@
           <button class="btn xs" data-pa="regenToken" data-pid="${esc(p.id)}" title="QRを無効化して再発行">QR再発行</button> <button class="btn xs red" data-op="del" data-path="participants" data-i="${i}">✕</button></td></tr>`;
     }).join('');
     return `<h1>参加者・チーム <small>名簿はスプレッドシートから貼り付けで一括登録できます</small></h1>
-      <div class="box"><h2>チーム（部隊）</h2><table class="t"><tr><th>チーム名</th><th>部隊コード</th><th>事業部</th><th>色</th><th>回答代表者</th><th>人数</th><th></th></tr>${teams}</table>
+      <div class="box"><h2>チーム（部隊）</h2><table class="t"><tr><th>チーム名</th><th>紋章（ロゴ）</th><th>部隊コード</th><th>事業部</th><th>色</th><th>回答代表者</th><th>人数</th><th></th></tr>${teams}</table>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-op="add" data-path="teams" data-tpl="team">＋ チーム追加</button>
         <span class="muted" style="font-size:12px">チーム戦の操作：${C.meta.teamSubmit === 'leader' ? '回答代表者のスマホだけ（代表者なしのチームは全員）' : 'チームの誰でも'}（設定タブで変更）</span></div></div>
       <div class="box"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">参加者（${C.participants.length}人）</h2>
