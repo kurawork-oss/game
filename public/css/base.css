@@ -34,6 +34,8 @@ button { font-family: inherit; }
   border: 2px solid var(--gold); overflow: hidden; font-size: 1em; line-height: 1;
   background-size: cover; background-position: center;
 }
+/* 写真（切り抜き・正方形）：顔が真ん中に来るよう少し寄せる */
+.avatar.photo { background-color: #1d3760; background-size: 150%; background-position: 50% 12%; }
 .avatar.emoji { font-size: 1.25em; background: #1d3760; }
 .avatar.initial { font-size: 0.8em; letter-spacing: -0.04em; }
 .char-face {

@@ -57,6 +57,11 @@ const waitFor = async (fn, label, ms = 4000) => {
     return r;
   };
   await waitFor(() => admin.state.content && admin.state.admin, 'admin connect');
+  // 自動進行は既定で ON。この通しテストは運営が「次へ」を押す形で確かめるので OFF にする（自動進行は後半で確認）
+  assert.strictEqual(admin.state.admin.live.autoPilot, true, '自動進行は既定で ON');
+  assert.strictEqual(admin.state.admin.live.auto.wait, 'manual', 'ログイン待機は運営のスタート待ち');
+  await act('autoPilot', { on: false });
+  assert.strictEqual(admin.state.admin.live.autoPilot, false);
   const C = admin.state.content;
   const sceneIdx = (gid) => C.scenes.findIndex((s) => s.gameId === gid);
   const G = (id) => C.games.find((g) => g.id === id);
@@ -418,6 +423,81 @@ const waitFor = async (fn, label, ms = 4000) => {
   await waitFor(() => staff.state.staff.live.scheduleBase === null, 'schedule base cleared');
   staff.close(); kidsByStaff.close();
   console.log('✓ 進行タイマー（スタッフ用パスワード・カンペ・リハーサル基準）');
+
+  // ---------- 自動進行（運営が押さなくても進む） ----------
+  {
+    const A3 = () => admin3.state.admin.live;
+    const C3 = () => admin3.state.content;
+    const act3 = async (type, p = {}) => { const r = await admin3.call('admin:action', { type, ...p }); assert.ok(r.ok, `${type}: ${r.error}`); await sleep(60); return r; };
+    const save3 = async (key, value) => { const r = await admin3.call('admin:action', { type: 'saveContent', key, value }); assert.ok(r.ok, r.error); await sleep(80); };
+    await save3('meta', { ...C3().meta, auto: { introSec: 0, gapSec: 0, revealSec: 0, resultSec: 0, rankStepSec: 0, noTimerSec: 1 } });
+    const games = JSON.parse(JSON.stringify(C3().games));
+    const kart = games.find((g) => g.id === 'g_kart');
+    kart.timeLimit = 1;
+    kart.steps.forEach((x) => { x.sec = 1; });
+    await save3('games', games);
+    const scenes = JSON.parse(JSON.stringify(C3().scenes));
+    const ki = scenes.findIndex((x) => x.gameId === 'g_kart');
+    scenes[ki + 1].duration = 3; // 次の場面（Vol.3：動画なし → 字幕を自動で送る）
+    await save3('scenes', scenes);
+    await act3('resetGame', { gameId: 'g_kart' });
+    await act3('goto', { index: ki });
+    assert.strictEqual(A3().auto, null, '手動進行のときは自動で進まない');
+    await sleep(2200);
+    assert.ok(A3().sceneIndex === ki && A3().phase === 'intro', '手動進行のまま止まっている');
+    await act3('autoPilot', { on: true });
+    await waitFor(() => A3().autoPilot && A3().auto && A3().auto.at, 'auto armed');
+    await waitFor(() => A3().phase === 'play', 'auto: ルール説明 → スタート', 6000);
+    await waitFor(() => A3().phase === 'result', 'auto: 時間切れ → 締切 → 結果発表', 12000);
+    assert.ok(A3().gamesStatus.g_kart.finishedAt, 'ゲームが終わっている');
+    await waitFor(() => A3().sceneIndex === ki + 1, 'auto: 結果発表 → 次の場面', 10000);
+    // 一時停止中は止まり、再開すると続きから
+    await act3('pause');
+    await waitFor(() => A3().auto && A3().auto.paused, 'auto paused');
+    await sleep(4800);
+    assert.ok(A3().sceneIndex === ki + 1 && A3().lineIndex === 0, '一時停止中は進まない');
+    await act3('resume');
+    await waitFor(() => A3().lineIndex === 1, 'auto: 字幕を自動で送る', 7000);
+    // 進行タイマー画面にも自動進行の予定が出る
+    const staff2 = client({ role: 'staff', password: secret.staffPassword });
+    staff2.on('staff', (v) => { staff2.state.staff = v; });
+    await waitFor(() => staff2.state.staff && staff2.state.staff.autoPilot && staff2.state.staff.auto, 'staff sees autopilot');
+    staff2.close();
+    await act3('autoPilot', { on: false });
+    await waitFor(() => A3().autoPilot === false && A3().auto === null, 'autopilot off');
+    console.log('✓ 自動進行（説明 → スタート → 締切 → 結果 → 次の場面 → 字幕送り・一時停止・OFF）');
+  }
+
+  // ---------- 名簿ファイル（写真つき） ----------
+  {
+    const C3 = () => admin3.state.content;
+    const H2 = { 'x-admin-password': PW, 'Content-Type': 'application/json' };
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const first = C3().participants[0];
+    const firstTeam = C3().teams.find((t) => t.id === first.teamId).name;
+    const pack = { participants: [
+      { team: firstTeam, name: first.name, photo: PNG },
+      { team: firstTeam, name: '新しいエージェント', role: 'child', photo: PNG },
+      { team: '新チーム', name: '写真なし', competing: false },
+    ] };
+    assert.strictEqual((await fetch(`${URL}/api/import/roster-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pack) })).status, 401);
+    assert.strictEqual((await fetch(`${URL}/api/import/roster-pack`, { method: 'POST', headers: H2, body: '{}' })).status, 400);
+    const rp = await fetch(`${URL}/api/import/roster-pack`, { method: 'POST', headers: H2, body: JSON.stringify(pack) }).then((x) => x.json());
+    assert.ok(rp.ok && rp.count === 3 && rp.photos === 2, JSON.stringify(rp));
+    await waitFor(() => C3().participants.length === 3, 'roster replaced');
+    const [a, b, c2] = C3().participants;
+    assert.ok(a.id === first.id && a.token === first.token && a.agentId === first.agentId, '同じチーム・同じ名前の人は ID・QR を引き継ぐ');
+    assert.ok(a.photo && b.photo && !c2.photo && b.role === 'child' && c2.competing === false);
+    assert.ok(new Set(C3().participants.map((p) => p.agentId)).size === 3, 'エージェントIDが重ならない');
+    assert.strictEqual((await fetch(`${URL}/media/${encodeURIComponent(a.photo)}`)).status, 200, '写真が media に保存される');
+    assert.ok(C3().teams.some((t) => t.name === '新チーム'));
+    // 名簿を貼り直しても（同じ名前なら）写真は消えない
+    const r4 = await admin3.call('admin:action', { type: 'importRoster', text: `${firstTeam}\t${first.name}\t大人\t\n${firstTeam}\t別の人\t大人\t`, layout: 'rows', mode: 'replace' });
+    assert.ok(r4.ok && r4.count === 2, r4.error);
+    await waitFor(() => C3().participants.length === 2, 'roster re-pasted');
+    assert.ok(C3().participants[0].photo === a.photo && C3().participants[0].token === a.token, '貼り直しても写真・QR はそのまま');
+    console.log('✓ 名簿ファイル（写真つき）の読み込み・ID と QR の引き継ぎ');
+  }
 
   // ---------- メディア保管（分割アップロード・再開・名前変更・削除） ----------
   const H = { 'x-admin-password': PW };
