@@ -107,7 +107,7 @@
     if (!p) return `<span class="avatar ${cls}">?</span>`;
     if (p.photo) return `<span class="avatar photo ${cls}" style="background-image:url('${Z.esc(p.photo)}')"></span>`;
     if (p.avatar) return `<span class="avatar emoji ${cls}">${Z.esc(p.avatar)}</span>`;
-    return `<span class="avatar initial ${cls}">${Z.esc(Z.initial(p))}</span>`;
+    return `<span class="avatar initial ${cls}"><span class="ini">${Z.esc(Z.initial(p))}</span></span>`;
   };
   Z.initial = (p) => String((p && p.name) || '?').replace(/^(エージェント|ジュニア|ベビー)/, '').slice(0, 2) || String((p && p.name) || '?').slice(0, 1);
   Z.character = (ch, cls = '') => {

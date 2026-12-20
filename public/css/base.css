@@ -37,7 +37,8 @@ button { font-family: inherit; }
 /* 写真（切り抜き・正方形）：顔が真ん中に来るよう少し寄せる */
 .avatar.photo { background-color: #1d3760; background-size: 150%; background-position: 50% 12%; }
 .avatar.emoji { font-size: 1.25em; background: #1d3760; }
-.avatar.initial { font-size: 0.8em; letter-spacing: -0.04em; }
+/* 写真なしの人は名前の頭2文字。丸の大きさは写真の人と同じにして、文字だけ小さく（縦に折り返さない） */
+.avatar.initial .ini { font-size: 0.8em; letter-spacing: -0.04em; white-space: nowrap; }
 .char-face {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 3em; height: 3em; border-radius: 50%; border: 3px solid #fff; background: #10264a center / cover no-repeat;
