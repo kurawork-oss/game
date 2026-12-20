@@ -58,7 +58,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   delete legacy.meta.childrenIndividual;
   for (const s of legacy.scenes) { delete s.manualStart; delete s.revealOrder; }
   const legacyToy = legacy.games.find((g) => g.id === 'g_toy');
-  delete legacyToy.teamDraft; delete legacyToy.tapTolerance;
+  delete legacyToy.teamDraft; delete legacyToy.tapTolerance; delete legacyToy.bgVideo; delete legacyToy.bgVideoWhen; delete legacyToy.bgVideoOpacity;
   legacyToy.rules[2] = '右の絵だけをタップ。チーム全員のマークが共有される';
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
@@ -276,6 +276,80 @@ const waitFor = async (fn, label, ms = 4000) => {
   const adults = C().participants.filter((p) => p.teamId === 'tA' && p.competing !== false && p.role !== 'child');
   assert.strictEqual(tAScore.members, adults.length, 'チームの平均は大人だけ');
   console.log('✓ 子供は個人戦に出ない（回答不可・レースに並ばない）・ポイントはチーム戦の分だけ・チーム平均は大人だけ');
+
+  // ---------- ミッション中の背景動画（会場画面） ----------
+  {
+    const sv = client({ role: 'screen' });
+    await waitFor(() => sv.state.view, 'screen view');
+    const bgv = () => sv.state.view.bgVideo;
+    assert.strictEqual(C().games.find((g) => g.id === 'g_toy').bgVideo, 'bg_toy.mp4', 'MISSION 01 の背景動画');
+    assert.strictEqual(C().games.find((g) => g.id === 'g_monster').bgVideo, 'bg_monster.mp4', 'MISSION 04 の背景動画');
+    await act('goto', { index: sceneIdx('g_toy') });
+    await act('resetGame', { gameId: 'g_toy' });
+    await waitFor(() => sv.state.view.phase === 'intro', 'toy intro');
+    await act('next'); // スタート
+    await waitFor(() => sv.state.view.phase === 'play', 'toy play');
+    assert.strictEqual(bgv(), null, 'ファイルが置かれていなければ流さない');
+    fs.writeFileSync(path.join(TMP, 'media', 'bg_toy.mp4'), 'x');
+    await sleep(2100); // ファイルの有無の確認は 2 秒ごと
+    await act('resetGame', { gameId: 'g_toy' });
+    await waitFor(() => sv.state.view.phase === 'intro', 'toy intro');
+    assert.strictEqual(bgv(), null, 'ルール説明の間は流さない');
+    await act('next'); // スタート
+    await waitFor(() => bgv() && /bg_toy\.mp4$/.test(bgv().url), 'ゲーム中は背景動画');
+    assert.strictEqual(bgv().opacity, 0.75);
+    for (let k = 0; k < 8 && A().live.phase !== 'result'; k++) await act('next');
+    await waitFor(() => sv.state.view.phase === 'result', 'toy result');
+    assert.strictEqual(bgv(), null, '結果発表では流さない');
+    const gi = C().games.findIndex((g) => g.id === 'g_toy');
+    await act('saveContent', { key: 'games', value: C().games.map((g, i) => (i === gi ? { ...g, bgVideoWhen: 'all', bgVideoOpacity: 5 } : g)) });
+    await waitFor(() => bgv() && bgv().opacity === 1, '「ずっと」なら結果発表でも流す（明るさは 1 まで）');
+    const story = C().scenes.findIndex((x, i) => i > sceneIdx('g_toy') && x.type === 'story');
+    await act('goto', { index: story });
+    await waitFor(() => bgv() === null, 'ストーリーでは流さない');
+    await act('saveContent', { key: 'games', value: C().games.map((g, i) => (i === gi ? { ...g, bgVideoWhen: 'play', bgVideoOpacity: 0.75 } : g)) });
+    await act('resetGame', { gameId: 'g_toy' });
+    sv.close();
+    console.log('✓ ミッション中の背景動画（ゲーム中だけ・説明と結果発表は除く・「ずっと」・明るさ・ストーリーでは止める・ファイルがなければ流さない）');
+  }
+
+  // ---------- 応援スタンプ（スマホ → 会場画面） ----------
+  {
+    const sv = client({ role: 'screen' });
+    const got = [];
+    sv.on('cheer', (c) => got.push(c));
+    await waitFor(() => sv.state.view, 'screen view');
+    await act('goto', { index: sceneIdx('g_kart') });
+    await act('resetGame', { gameId: 'g_kart' });
+    await act('next'); // スタート（回答中）
+    await waitFor(() => sv.state.view.phase === 'play' || sv.state.view.phase === 'question', 'kart play');
+    assert.strictEqual(sv.state.view.cheers, false, '回答中は応援スタンプなし');
+    let r = await P.p01.call('player:cheer', { e: '🔥' });
+    assert.ok(!r.ok, '回答中は送れない');
+    const rank = C().scenes.findIndex((x) => x.type === 'ranking');
+    await act('goto', { index: rank });
+    await waitFor(() => sv.state.view.cheers === true, 'ランキングでは応援スタンプ');
+    r = await P.p01.call('player:cheer', { e: '🔥' });
+    assert.ok(r.ok, r.error);
+    await waitFor(() => got.length === 1, '会場画面に届く');
+    assert.deepStrictEqual(got[0], { e: '🔥', name: person('p01').name, color: C().teams.find((t) => t.id === person('p01').teamId).color });
+    r = await P.p01.call('player:cheer', { e: '<b>x</b>' });
+    assert.ok(!r.ok, '決まったスタンプ以外は送れない');
+    for (let k = 0; k < 6; k++) r = await P.p02.call('player:cheer', { e: '👏' });
+    assert.ok(r.ok && r.limited, '3秒に5回まで');
+    await sleep(200);
+    assert.strictEqual(got.filter((c) => c.e === '👏').length, 5);
+    assert.ok(P.p01.state.view.cheers === true, 'スマホにも「送れる」が届く');
+    await act('saveContent', { key: 'meta', value: { ...C().meta, cheers: false } });
+    await waitFor(() => sv.state.view.cheers === false, 'OFF にできる');
+    r = await P.p07.call('player:cheer', { e: '🎉' });
+    assert.ok(!r.ok);
+    await act('saveContent', { key: 'meta', value: { ...C().meta, cheers: true } });
+    assert.strictEqual(sv.state.view.meta.confetti, true, '紙吹雪は既定で ON');
+    await act('resetGame', { gameId: 'g_kart' });
+    sv.close();
+    console.log('✓ 応援スタンプ（ランキングなどで送れる・回答中は送れない・会場画面だけに届く・連打の制限・OFF）');
+  }
 
   // ---------- リハーサル（60倍速・ダミー参加者） ----------
   for (const s of Object.values(P)) s.close();

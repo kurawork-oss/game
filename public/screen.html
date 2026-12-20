@@ -9,6 +9,8 @@
 </head>
 <body class="screen">
 <div id="stage">
+  <video id="bgVideo" class="bg-video off" muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <div class="bg-video-shade"></div>
   <div class="bg-layer"></div>
   <div class="bg-grid"></div>
   <header id="hud">
@@ -19,6 +21,8 @@
   <main id="main"></main>
   <div id="navigator" class="hidden"></div>
   <div id="videoLayer" class="hidden"><video id="video" playsinline preload="auto"></video></div>
+  <div id="cheers" aria-hidden="true"></div>
+  <canvas id="confetti" width="1920" height="1080" aria-hidden="true"></canvas>
   <div id="countdown" class="hidden"></div>
   <div id="entry" class="hidden"></div>
   <div id="flash" class="hidden"></div>

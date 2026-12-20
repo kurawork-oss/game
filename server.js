@@ -661,6 +661,25 @@ function relogConnected() {
   }
 }
 
+// 応援スタンプ：スマホ → 会場画面（保存はしない）。1人 3 秒に 5 回まで
+const CHEERS = ['🔥', '👏', '😂', '😱', '🎉', '💯'];
+const cheerLog = new Map();
+function sendCheer(pid, { e } = {}) {
+  if (!CHEERS.includes(e)) return { error: 'このスタンプは送れません' };
+  if (!engine.cheerAllowed()) return { error: '今は応援スタンプを送れません' };
+  const now = Date.now();
+  const recent = (cheerLog.get(pid) || []).filter((t) => now - t < 3000);
+  if (recent.length >= 5) return { limited: true };
+  recent.push(now);
+  cheerLog.set(pid, recent);
+  const p = engine.participant(pid);
+  if (!p) return { error: '参加者が見つかりません' };
+  const t = engine.team(p.teamId) || {};
+  const msg = { e, name: p.name, color: t.color || '#4fc8ec' };
+  for (const sk of io.sockets.sockets.values()) if (sk.data.role === 'screen') sk.emit('cheer', msg);
+  return {};
+}
+
 const ok = (cb, data = {}) => typeof cb === 'function' && cb({ ok: true, ...data });
 const fail = (cb, error) => typeof cb === 'function' && cb({ ok: false, error });
 const reply = (cb, r) => (r && r.error ? fail(cb, r.error) : ok(cb, r || {}));
@@ -749,6 +768,7 @@ io.on('connection', (socket) => {
     socket.on('player:tap', withPid((pid, p) => engine.tapMark(pid, p)));
     socket.on('player:submitSheet', withPid((pid, p) => engine.submitSheet(pid, p)));
     socket.on('player:rush', withPid((pid, p) => engine.rushAnswer(pid, p)));
+    socket.on('player:cheer', withPid((pid, p) => sendCheer(pid, p)));
   }
 
   // ---------------- 運営画面 ----------------

@@ -72,7 +72,7 @@
     renderTop();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     const html = (V.rehearsal ? '<div class="rh-strip">🎬 リハーサル中（本番ではありません）</div>' : '')
-      + (tab === 'play' ? playView() : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView());
+      + (tab === 'play' ? playView() + (V.cheers ? cheerCard() : '') : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView());
     if (html !== lastKey) {
       const ae = document.activeElement;
       const focusId = ae && ae.dataset && ae.dataset.q && ae.tagName === 'INPUT' ? ae.dataset.q : null;
@@ -145,16 +145,50 @@
         return `<div class="card center"><div class="code">${isTeam ? 'UNIT RANKING' : 'WANTED'}</div><div class="wait-anim">📜</div><div class="big">ランキング発表中</div><p class="muted">スクリーンに注目！</p></div>`;
       }
       case 'awards': return `<div class="card center"><div class="code">AWARD</div><div class="wait-anim">🏆</div><div class="big">表彰式</div>
-        <p>あなたの結果：<b class="gold">${ME.rank ? ME.rank + '位' : '-'}</b> ／ ${Z.fmtNum(ME.coins)} COIN</p></div>`;
+        <p>あなたの結果：<b class="gold">${ME.rank ? ME.rank + '位' : '-'}</b> ／ ${Z.fmtNum(ME.coins)} COIN</p></div>${myWanted()}`;
       case 'break': {
         const back = Number(s.duration) > 0 ? Z.clock(V.sceneStartedAt + Number(s.duration) * 1000) : '';
         return `<div class="card center"><div class="code">${esc(s.code || 'BREAK')}</div><div class="wait-anim">☕</div><div class="big">${esc(s.title)}</div>
           <p class="muted">${esc(s.message || '')}</p>${back && s.showClock !== false ? `<p>再開予定 <b class="gold">${back}</b> ごろ</p>` : ''}</div>`;
       }
       case 'ending': return `<div class="card center"><div class="code">MISSION COMPLETE</div><div class="wait-anim">🎉</div><div class="big">任務完了！<br>おつかれさまでした</div>
-        <p class="muted">${esc(s.message || '')}</p></div>`;
+        <p class="muted">${esc(s.message || '')}</p></div>${myWanted()}`;
       default: return waitCard(s.title, '');
     }
+  }
+
+  // 応援スタンプ：押すと会場画面に飛んでいく（ロビー・ランキング・表彰・エンディング、ゲームの説明と結果発表の間）
+  const CHEER_EMOJI = ['🔥', '👏', '😂', '😱', '🎉', '💯'];
+  const cheerCard = () => `<div class="card cheer-card"><h3>📣 スクリーンに応援を送ろう</h3>
+    <div class="cheer-row">${CHEER_EMOJI.map((e) => `<button class="cheer-btn" data-act="cheer" data-e="${e}">${e}</button>`).join('')}</div></div>`;
+  let cheerAt = 0;
+  async function sendCheer(el) {
+    const now = Date.now();
+    if (now - cheerAt < 250) return;
+    cheerAt = now;
+    el.classList.remove('sent');
+    void el.offsetWidth; // アニメーションをやり直す
+    el.classList.add('sent');
+    vibrate(12);
+    const r = await Z.emit(socket, 'player:cheer', { e: el.dataset.e });
+    if (r && r.limited) Z.toast('ちょっと待ってから、もう一度押してね');
+  }
+
+  // 自分の WANTED ポスター（表彰式・エンディング）。スクリーンショットで記念に
+  function myWanted() {
+    const m = ME.me;
+    if (!m) return '';
+    const t = ME.team;
+    const got = V.gamesSummary.filter((g) => (ME.stamps || []).includes(g.id)).length;
+    const rank = m.competing && ME.rank ? `${m.role === 'child' ? 'ジュニア' : '個人'} ${ME.rank}位 / ${ME.rankTotal}人` : '';
+    return `<div class="my-wanted"><div class="mw-w">WANTED</div><div class="mw-sub1">DEAD OR ALIVE</div>
+      <div class="mw-pic">${m.photo ? `<img src="${esc(m.photo)}" alt="">` : `<span>${esc(m.avatar || Z.initial(m))}</span>`}</div>
+      <div class="mw-nm">${esc(m.name)}</div>
+      <div class="mw-b">${esc(Z.fmtBounty(ME.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
+      <div class="mw-sub">${esc(rank)}${rank && t ? ' ・ ' : ''}${t ? `${esc(t.name)} ${t.rank ? t.rank + '位' : ''}` : ''}</div>
+      <div class="mw-sub">MISSION CLEAR ${got} / ${V.gamesSummary.length}</div>
+      <div class="mw-foot">${esc(V.meta.eventName || 'LIVANT')} ・ ${esc(m.agentId || '')}</div></div>
+      <p class="muted center" style="font-size:12px;margin-top:-6px">スクリーンショットで記念に残せます</p>`;
   }
 
   const waitCard = (title, sub) => `<div class="card center"><div class="wait-anim">⏳</div><div class="big">${esc(title)}</div><p class="muted">${esc(sub)}</p></div>`;
@@ -535,6 +569,7 @@
     const play = (ME && ME.play) || {};
     Z.audioUnlock();
     switch (act) {
+      case 'cheer': return sendCheer(el);
       case 'zoom': local.zoom = !local.zoom; lastKey = ''; renderAll(); return;
       case 'claim': {
         const p = P(el.dataset.pid);

@@ -6,6 +6,21 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
   overflow: hidden; color: var(--text);
 }
 .bg-layer { position: absolute; inset: 0; background: var(--bg-image) center / cover no-repeat; opacity: .35; }
+/* ミッション中の背景動画（音なし・くり返し）。上の HUD・タイマー・文字が読めるよう、上下を暗くする */
+.bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: var(--bgv-op, .75); transition: opacity .8s ease; pointer-events: none; }
+.bg-video.off { opacity: 0; }
+.bg-video-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .8s ease;
+  background: linear-gradient(180deg, rgba(3,10,24,.75) 0%, rgba(3,10,24,.3) 22%, rgba(3,10,24,.3) 70%, rgba(3,10,24,.8) 100%); }
+#stage.has-bgv .bg-video-shade { opacity: 1; }
+#stage.has-bgv .bg-layer, #stage.has-bgv .bg-grid { opacity: 0; transition: opacity .8s ease; }
+#stage.has-bgv .clock-only .co-clock { text-shadow: 0 0 30px rgba(0,0,0,.9), 0 0 60px rgba(79,200,236,.5), 0 6px 0 rgba(0,0,0,.6); }
+#stage.has-bgv .clock-only .co-div, #stage.has-bgv .clock-only .co-msg { text-shadow: 0 2px 14px rgba(0,0,0,.95), 0 0 4px rgba(0,0,0,.9); }
+#stage.has-bgv .clock-only .steps { background: rgba(3,10,24,.55); border-radius: 18px; padding: 10px 18px; }
+#stage.has-bgv #main { text-shadow: 0 2px 10px rgba(0,0,0,.85); }
+/* 明るい動画の上でも問題と選択肢が読めるように、下地を濃くする */
+#stage.has-bgv .q-head { background: rgba(3,10,24,.7); border-radius: 20px; padding: 12px 26px; }
+#stage.has-bgv .opt { background: rgba(10,26,52,.92); }
+#stage.has-bgv .board-head, #stage.has-bgv .review { background: rgba(3,10,24,.6); border-radius: 18px; padding: 10px 18px; }
 .bg-grid {
   position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(rgba(79,200,236,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(79,200,236,.06) 1px, transparent 1px);
@@ -417,3 +432,19 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .sol-team .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--team); }
 .sol-team .n { margin-left: auto; font-family: var(--mono); }
 .sol-team .pt { color: var(--gold); font-weight: 900; font-family: var(--mono); }
+
+/* 応援スタンプ（スマホから）：下から浮かび上がって消える */
+#cheers { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+.cheer { position: absolute; bottom: -120px; width: 150px; margin-left: -75px; display: flex; flex-direction: column; align-items: center; gap: 4px; will-change: transform, opacity;
+  animation: cheerUp var(--dur, 3.6s) cubic-bezier(.2,.7,.3,1) forwards; }
+.cheer .ce { font-size: 78px; line-height: 1; filter: drop-shadow(0 6px 14px rgba(0,0,0,.55)); }
+.cheer .cn { font-size: 20px; font-weight: 800; color: #fff; background: var(--team, #4fc8ec); border-radius: 999px; padding: 3px 14px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.45); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+@keyframes cheerUp {
+  0% { transform: translate(0, 0) scale(.4); opacity: 0; }
+  12% { transform: translate(calc(var(--dx, 0px) * .2), -160px) scale(1.15); opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translate(var(--dx, 0px), -980px) scale(.95); opacity: 0; }
+}
+/* 紙吹雪 */
+#confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 31; }
