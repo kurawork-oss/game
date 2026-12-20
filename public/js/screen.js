@@ -785,6 +785,12 @@
     setVideoVisible(false);
     if (!preview) socket.emit('screen:videoEnded', { cmdId: V.video.cmdId });
   });
+  // 動画の長さをサーバーへ（自動進行の予備：終わりの知らせが届かないときに長さで次へ進める）
+  video.addEventListener('loadedmetadata', () => {
+    if (!preview && V && V.video && Number.isFinite(video.duration) && video.duration > 0) {
+      socket.emit('screen:videoMeta', { cmdId: V.video.cmdId, duration: video.duration });
+    }
+  });
 
   // ---------------------------------------------------------
   // タイマー・カウントダウン（毎フレーム）

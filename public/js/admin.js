@@ -346,6 +346,21 @@
     }).join('');
   }
 
+  // 自動進行：ON なら運営が押さなくても進む。いつ・何に進むかを表示（押せばすぐ次へ）
+  function autoPilotHTML() {
+    const L = A.live;
+    if (!L.autoPilot) {
+      return `<div class="autopilot off"><span class="ap-tag">✋ 手動進行</span><span class="ap-msg">運営が「次へ」を押して進めます</span>
+        <button class="btn primary" data-live="autoPilot" data-on="1">🤖 自動進行にする</button></div>`;
+    }
+    const a = L.auto;
+    let msg = '最後の場面です';
+    if (a && a.at) msg = `<b data-autopilot class="mono">-</b> 後に自動で「${esc(a.label)}」<span class="muted">（すぐ進めるなら上のボタン）</span>`;
+    else if (a) msg = esc(a.label);
+    return `<div class="autopilot on"><span class="ap-tag">🤖 自動進行中</span><span class="ap-msg">${msg}</span>
+      <button class="btn sm" data-live="autoPilot" data-on="0">手動にする</button></div>`;
+  }
+
   function controlHTML() {
     const L = A.live;
     const s = C.scenes[L.sceneIndex];
@@ -360,6 +375,7 @@
         <span data-clock="delay">予定との差 <b>-</b></span><span data-clock="end">終了見込み <b>-</b></span>
         <span data-clock="event">イベント経過 <b>-</b></span><span data-timer>タイマー <b>-</b></span></div>
       <button class="big-next" data-live="next" ${na ? '' : 'disabled'}>▶ ${esc(na ? na.label : '最後のシーンです')}</button>`);
+    parts.push(autoPilotHTML());
     const grp = (label, html) => `<div class="ctrl-group"><span class="lbl">${label}</span>${html}</div>`;
     parts.push(grp('進行', `<button class="btn" data-live="prev">◀ 前のシーン</button>
       ${L.paused ? '<button class="btn green" data-live="resume">▶ 再開</button>' : '<button class="btn" data-live="pause">⏸ 一時停止</button>'}
@@ -552,6 +568,9 @@
       case 'pause': await act('pause'); break;
       case 'resume': await act('resume'); break;
       case 'autoCancel': await act('autoCancel'); break;
+      case 'autoPilot':
+        if (b.dataset.on !== '1' && !confirm('自動進行を止めて、運営が「次へ」を押して進める形にしますか？')) break;
+        await act('autoPilot', { on: b.dataset.on === '1' }); break;
       case 'extend': await act('extend', { sec: Number(b.dataset.sec) }); break;
       case 'stopTimer': if (confirm('タイマーを停止しますか？（時間切れ処理は行われません）')) await act('stopTimer'); break;
       case 'do': await act('do', { id: b.dataset.id }); break;
@@ -647,6 +666,11 @@
     if (sa && L.sceneAuto) {
       const a = L.sceneAuto;
       sa.textContent = fmtMS(Math.max(0, (a.paused ? a.remaining : a.at - n) / 1000)) + (a.paused ? '（停止中）' : '');
+    }
+    const ap = document.querySelector('[data-autopilot]');
+    if (ap && L.auto && L.auto.at) {
+      const a = L.auto;
+      ap.textContent = fmtMS(Math.max(0, (a.paused ? a.remaining : a.at - n) / 1000)) + (a.paused ? '（一時停止中）' : '');
     }
     const tm = document.querySelector('[data-timer] b');
     if (tm) {
@@ -1020,7 +1044,7 @@
         <div class="row" style="margin-top:8px"><button class="btn sm" data-op="add" data-path="teams" data-tpl="team">＋ チーム追加</button>
         <span class="muted" style="font-size:12px">回答の確定：${C.meta.teamSubmit === 'leader' ? '代表者のみ' : 'チームの誰でも'}（設定タブで変更）</span></div></div>
       <div class="box"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">参加者（${C.participants.length}人）</h2>
-        <button class="btn sm" data-op="add" data-path="participants" data-tpl="participant">＋ 参加者追加</button><button class="btn sm blue" data-roster>📋 名簿インポート</button><button class="btn sm primary" data-print>🪪 パスポート（QR）を印刷</button></div>
+        <button class="btn sm" data-op="add" data-path="participants" data-tpl="participant">＋ 参加者追加</button><button class="btn sm blue" data-roster>📋 名簿インポート</button><label class="btn sm blue" title="名前と写真が入った名簿ファイル（.json）を読み込みます">🖼 名簿ファイル（写真つき）<input type="file" id="rosterPackIn" accept="application/json,.json" hidden></label><button class="btn sm primary" data-print>🪪 パスポート（QR）を印刷</button></div>
         <div class="scroll" style="max-height:none"><table class="t"><tr><th>ID</th><th>名前</th><th>チーム</th><th>区分</th><th>競技対象</th><th>役職</th><th>アバター</th><th>写真</th><th>ログイン</th><th></th></tr>${people}</table></div>
         <p class="muted" style="font-size:12px">・「競技対象」を外すとランキング・チーム平均の対象外（乳児など）。子供はジュニアランキングで別枠表彰。<br>・参加用URL：<span class="mono">${esc(INFO.joinUrl || '')}</span>（会場画面のQRと同じ）。パスポートのQRは本人専用のログインURLです。${INFO.tunnel ? '<br><b style="color:#ffd84a">⚠ インターネット公開中は起動のたびにURLが変わります。パスポートは印刷せず、会場画面のQRから参加してもらってください。</b>' : ''}</p></div>`;
   }
@@ -1538,6 +1562,9 @@
           🤫 子供カード：<a class="mono" href="/kids" target="_blank" style="color:var(--accent)">${esc((INFO.base || '') + '/kids')}</a><br>
           スタッフ用パスワード：<b class="mono gold" style="font-size:16px">${esc(INFO.staffPassword || '')}</b>
           <div class="muted" style="font-size:12px">司会・スタッフにはこのパスワードを伝えてください（運営画面には入れません）。固定したい場合は環境変数 STAFF_PASSWORD。</div></div></div></div>
+      <div class="box"><h2>自動進行</h2><p class="muted" style="font-size:12px;margin-top:0">ON なら、運営が「次へ」を押さなくても最後まで進みます（最初の「ログイン待機」だけ「次へ」でスタート）。動画は終わったら次へ、ゲームはタイマー → 締切 → 正解発表 → 結果発表 → 次の場面へ。ゲームに手順の秒数（説明 45秒 など）があればその秒数を使います。</p>
+        <div class="grid g6">${F('自動進行', 'meta.autoPilot', 'check')}${F('ルール説明（秒）', 'meta.auto.introSec', 'number', { help: 'ゲームに手順の秒数がないとき' })}${F('締切 → 次まで（秒）', 'meta.auto.gapSec', 'number')}
+        ${F('正解発表を見せる（秒）', 'meta.auto.revealSec', 'number', { help: '1問ごと' })}${F('結果発表（秒）', 'meta.auto.resultSec', 'number', { help: 'ゲームに手順の秒数がないとき' })}${F('ランキング1人ごと（秒）', 'meta.auto.rankStepSec', 'number')}</div></div>
       <div class="box"><h2>デザイン</h2><div class="grid g6">${F('背景', 'design.bg', 'color')}${F('パネル', 'design.panel', 'color')}${F('ゴールド', 'design.gold', 'color')}${F('アクセント', 'design.accent', 'color')}${F('警告', 'design.danger', 'color')}${F('文字', 'design.text', 'color')}
         ${F('ロゴ文字', 'design.logoText')}${F('タグライン', 'design.tagline', 'text', { cls: 'span3' })}${F('フォント', 'design.font', 'select', { options: [['system', 'ゴシック'], ['rounded', '丸ゴシック'], ['mincho', '明朝']] })}${F('背景画像（全体）', 'design.bgImage', 'media', { kind: 'image', ph: '（任意）', help: 'ゲーム・シーンごとの背景はそれぞれの編集画面で' })}</div></div>
       <div class="box"><h2>効果音（全体）</h2><p class="muted" style="font-size:12px">会場画面で自動で鳴る音を、好きな音声ファイルに差し替えます。空欄の音は内蔵の電子音が鳴ります。ゲームごとの差し替えは「ゲーム管理」で。</p>${soundTable('design.sounds', {}, '空欄＝内蔵の音')}</div>
@@ -1558,6 +1585,23 @@
     const res = await act(r.dataset.reset === 'live' ? 'resetLive' : 'resetContent');
     if (res.ok) { if (r.dataset.reset === 'content') C = null; Z.toast('リセットしました', 'ok'); }
   });
+  // 名簿ファイル（写真つき）：名前・チーム・写真をまとめて登録（公開の GitHub に名前や写真を置かないため）
+  document.addEventListener('change', async (e) => {
+    if (e.target.id !== 'rosterPackIn') return;
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    let pack;
+    try { pack = JSON.parse(await f.text()); } catch (err) { Z.toast('名簿ファイルを読み取れませんでした', 'error'); return; }
+    const n = Array.isArray(pack.participants) ? pack.participants.length : 0;
+    if (!n) { Z.toast('名簿ファイルに参加者がいません', 'error'); return; }
+    if (!confirm(`参加者を、このファイルの ${n}人（名前・チーム・写真）に置き換えます。よろしいですか？\n（同じチーム・同じ名前の人は QR やログインをそのまま引き継ぎます）`)) return;
+    const res = await fetch('/api/import/roster-pack', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(pack) });
+    const r = await res.json().catch(() => ({}));
+    if (res.ok && r.ok) Z.toast(`${r.count}人を登録しました（写真 ${r.photos}枚）`, 'ok');
+    else Z.toast('読み込みに失敗しました：' + (r.error || res.status), 'error');
+  });
+
   document.addEventListener('change', async (e) => {
     if (e.target.id !== 'restoreIn') return;
     const f = e.target.files[0];

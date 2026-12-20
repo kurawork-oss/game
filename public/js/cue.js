@@ -65,7 +65,8 @@
           <div class="gtimer hidden" data-gtimer>ゲームタイマー <b></b></div>
           ${s.staff ? `<div class="staff">担当：${esc(s.staff)}</div>` : ''}
           ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
-          ${V.nextAction ? `<div class="nextop" style="margin-top:10px">運営の次の操作：<b>${esc(V.nextAction)}</b></div>` : ''}
+          ${V.autoPilot && V.auto ? `<div class="nextop" style="margin-top:10px">🤖 自動進行：${V.auto.at ? `<b data-autonext>-</b> 後に「${esc(V.auto.label)}」` : `<b>${esc(V.auto.label)}</b>`}</div>`
+            : V.nextAction ? `<div class="nextop" style="margin-top:10px">運営の次の操作：<b>${esc(V.nextAction)}</b></div>` : ''}
         </div>
         <div style="display:flex;flex-direction:column;gap:12px">
           <div class="stats">
@@ -117,6 +118,8 @@
     const gt = app.querySelector('[data-gtimer]');
     gt.classList.toggle('hidden', !ts);
     if (ts) gt.querySelector('b').textContent = ts.countdown > 0 ? `開始まで ${Math.ceil(ts.countdown)}` : Z.fmtTime(ts.remaining) + (ts.paused ? '（停止中）' : '');
+    const an = app.querySelector('[data-autonext]');
+    if (an && V.auto && V.auto.at) an.textContent = Z.fmtTime(Math.max(0, (V.auto.paused ? V.auto.remaining : V.auto.at - n) / 1000)) + (V.auto.paused ? '（一時停止中）' : '');
     const d = S.delayLabel(x.delay);
     const del = app.querySelector('[data-delay]');
     del.textContent = d.text;

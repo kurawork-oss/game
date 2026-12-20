@@ -89,6 +89,14 @@ table.t td input, table.t td select { width: 100%; }
 .big-next { width: 100%; padding: 18px; font-size: 20px; font-weight: 900; border-radius: 12px; border: 0; background: linear-gradient(90deg, var(--gold), #ffe08f); color: #0a1322; cursor: pointer; box-shadow: 0 6px 20px rgba(242,197,92,.25); margin: 6px 0 12px; }
 .big-next:active { transform: scale(.99); }
 .big-next:disabled { opacity: .4; }
+/* 自動進行の表示 */
+.autopilot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; margin: -4px 0 12px; font-size: 14px; }
+.autopilot.on { background: rgba(79,200,236,.12); border: 1px solid rgba(79,200,236,.5); }
+.autopilot.off { background: rgba(255,255,255,.04); border: 1px dashed rgba(222,234,248,.35); }
+.autopilot .ap-tag { font-weight: 900; white-space: nowrap; }
+.autopilot.on .ap-tag { color: var(--accent); }
+.autopilot .ap-msg { flex: 1; min-width: 200px; }
+.autopilot .ap-msg b { color: var(--gold); font-size: 17px; }
 .ctrl-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 0; border-top: 1px dashed rgba(255,255,255,.08); }
 .ctrl-group .lbl { font-size: 11px; color: var(--muted); width: 64px; font-weight: 700; }
 .timer-big { font-family: var(--mono); font-size: 42px; font-weight: 900; }
