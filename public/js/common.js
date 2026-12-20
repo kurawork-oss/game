@@ -112,6 +112,13 @@
     if (p.avatar) return `<span class="avatar emoji ${cls}">${Z.esc(p.avatar)}</span>`;
     return `<span class="avatar initial ${cls}"><span class="ini">${Z.esc(Z.initial(p))}</span></span>`;
   };
+  // チームの紋章（丸い刺繍の画像）。紋章がないチームはチーム色の丸に頭文字
+  Z.emblem = (t, cls = '') => {
+    if (!t) return '';
+    const color = Z.esc(t.color || '#d6b46a');
+    if (t.logo) return `<img class="emblem ${cls}" src="${Z.esc(t.logo)}" alt="" style="--team:${color}" decoding="async">`;
+    return `<span class="emblem ${cls}" style="--team:${color}">${Z.esc(String(t.name || '').slice(0, 1))}</span>`;
+  };
   Z.initial = (p) => String((p && p.name) || '?').replace(/^(エージェント|ジュニア|ベビー)/, '').slice(0, 2) || String((p && p.name) || '?').slice(0, 1);
   Z.character = (ch, cls = '') => {
     if (!ch) return '';

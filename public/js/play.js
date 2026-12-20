@@ -115,7 +115,7 @@
   function renderTop() {
     const m = ME.me;
     const t = ME.team;
-    $('#top').innerHTML = `${Z.avatar({ ...m })}<div class="who"><b>${esc(m.name)}</b><small>${t ? `<span class="team-dot" style="background:${esc(t.color)}"></span>${esc(t.name)} ・ ` : ''}${esc(m.agentId || '')}</small></div>
+    $('#top').innerHTML = `${Z.avatar({ ...m })}${t ? Z.emblem(t) : ''}<div class="who"><b>${esc(m.name)}</b><small>${t ? `${esc(t.name)} ・ ` : ''}${esc(m.agentId || '')}</small></div>
       <div class="coin">${Z.fmtNum(ME.coins)}<small> COIN</small></div>
       <button class="bell" data-act="notes">🔔${unread ? `<i>${unread}</i>` : ''}</button>`;
   }
@@ -127,7 +127,7 @@
     const html = `<div class="login-logo">${esc(V.design.logoText || 'LIVANT')}</div>
       <div class="login-sub">エージェント登録 ― 自分の名前をタップ</div>
       ${tokenInvalid ? '<div class="card center" style="border-color:var(--danger)">QRコードが無効です。名前を選んでログインしてください。</div>' : ''}
-      ${V.teams.map((t) => `<div class="card"><h3 style="color:${esc(t.color)}">${esc(t.name)} <small class="muted">${esc(t.unit || '')}</small></h3>
+      ${V.teams.map((t) => `<div class="card"><div class="t-head" style="margin-bottom:10px">${Z.emblem(t)}<div><div class="t-nm">${esc(t.name)}</div><div class="t-un">${esc(t.unit || '')}</div></div></div>
         ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
       </div>`).join('')}`;
     if ($('#login')._h !== html) { $('#login').innerHTML = html; $('#login')._h = html; }
@@ -151,7 +151,7 @@
         return `<div class="card center"><div class="code">${esc(s.code || 'STORY')}</div><div class="wait-anim">📺</div><div class="big">スクリーンに注目！</div><p class="muted">${esc(s.title)}</p></div>
           ${!s.videoUrl && lines.length && s.effect !== 'boot' ? navigatorCard(C(s.characterId), lines[Math.min(V.lineIndex, lines.length - 1)]) : ''}`;
       }
-      case 'vs': return `<div class="card center"><div class="code">UNITS</div><div class="big" style="margin:10px 0">${V.teams.map((t) => `<span style="color:${esc(t.color)}">${esc(t.name)}</span>`).join(' <span class="muted">VS</span> ')}</div>
+      case 'vs': return `<div class="card center"><div class="code">UNITS</div><div class="big vs-mini" style="margin:10px 0">${V.teams.map((t) => `<span class="vs-mini">${Z.emblem(t)}${esc(t.name)}</span>`).join(' <span class="muted">VS</span> ')}</div>
         ${ME.team ? `<p>あなたは <b style="color:${esc(ME.team.color)}">${esc(ME.team.name)}</b> の一員です</p>` : ''}</div>`;
       case 'evidence': return evidenceCard(true);
       case 'ranking': {
@@ -484,7 +484,7 @@
     const caps = ME.captures || [];
     const mons = V.monsters.filter((x) => !(ME.partner && ME.partner.chain.includes(x.id)));
     const partner = ME.partner ? M(ME.partner.chain[ME.partner.stage] || ME.partner.chain[0]) : null;
-    return `<div class="passport"><div class="code" style="margin-bottom:10px">LIVANT AGENT PASSPORT</div>
+    return `<div class="passport"${t && t.logo ? ` style="--pp-emblem:url('${esc(t.logo)}')"` : ''}><div class="code" style="margin-bottom:10px">LIVANT AGENT PASSPORT</div>
         <div class="row">${Z.avatar(m)}<div><div class="nm">${esc(m.name)}</div>
           <div class="meta">ID ${esc(m.agentId || '')}<br>${t ? `UNIT ${esc(t.unit || '-')} ／ ${esc(t.name)}` : ''}${m.title ? `<br>${esc(m.title)}` : ''}<br>${m.role === 'child' ? 'JUNIOR AGENT' : 'AGENT'}</div></div></div>
         <button class="btn secondary" style="margin-top:14px;padding:10px;font-size:14px" data-act="avatar">アバターを変更</button>
@@ -506,10 +506,10 @@
   function teamView() {
     const t = ME.team;
     const members = t ? V.participants.filter((p) => p.teamId === t.id) : [];
-    return `${t ? `<div class="card" style="border-color:${esc(t.color)}"><div class="code">UNIT ${esc(t.unit || '')}</div><h2 style="color:${esc(t.color)}">${esc(t.name)}</h2>
+    return `${t ? `<div class="card"><div class="t-head">${Z.emblem(t)}<div><div class="t-un">UNIT ${esc(t.unit || '')}</div><div class="t-nm">${esc(t.name)}</div></div></div>
         <p>チームスコア <b class="gold">${t.score}</b> ・ ${t.rank || '-'}位</p>
         ${members.map((p) => `<div class="rank-row ${p.id === ME.me.id ? 'me' : ''}">${Z.avatar(p)}<span>${esc(p.name)}${t.leaderId === p.id ? ' 👑' : ''}</span><span class="sc" style="font-size:12px;color:${p.online ? 'var(--ok)' : 'var(--muted)'}">${p.online ? '● ONLINE' : p.joined ? '○ OFFLINE' : '未ログイン'}</span></div>`).join('')}</div>` : '<div class="card">チーム未設定</div>'}
-      <div class="card"><h3>UNIT RANKING</h3>${V.scores.teams.map((r) => { const tt = T(r.tid) || {}; return `<div class="rank-row ${t && r.tid === t.id ? 'me' : ''}"><span class="rk">${r.rank}</span><span class="team-dot" style="background:${esc(tt.color)}"></span>${esc(tt.name)}<span class="sc">${r.score}</span></div>`; }).join('')}</div>`;
+      <div class="card"><h3>UNIT RANKING</h3>${V.scores.teams.map((r) => { const tt = T(r.tid) || {}; return `<div class="rank-row ${t && r.tid === t.id ? 'me' : ''}"><span class="rk">${r.rank}</span>${Z.emblem(tt)}${esc(tt.name)}<span class="sc">${r.score}</span></div>`; }).join('')}</div>`;
   }
 
   // ---------------------------------------------------------
