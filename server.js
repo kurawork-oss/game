@@ -697,7 +697,8 @@ function sendCheer(pid, { e } = {}) {
 
 const ok = (cb, data = {}) => typeof cb === 'function' && cb({ ok: true, ...data });
 const fail = (cb, error) => typeof cb === 'function' && cb({ ok: false, error });
-const reply = (cb, r) => (r && r.error ? fail(cb, r.error) : ok(cb, r || {}));
+// エラーのときも、ほかの項目（間違い探しの待ち時間 lockUntil など）はそのまま返す
+const reply = (cb, r) => (r && r.error ? typeof cb === 'function' && cb({ ...r, ok: false }) : ok(cb, r || {}));
 
 io.on('connection', (socket) => {
   const auth = socket.handshake.auth || {};

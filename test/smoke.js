@@ -95,7 +95,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   console.log('✓ QRトークン再接続で同一ID');
 
   // ---------- MISSION 01：間違い探し（sheet / team / tap ・ 事業部別の絵） ----------
-  // チーム：東京一家(tA)=CR, 福岡BOYZ(tB)=Alliance, AAガールズ(tC)=CR
+  // チーム：東京一家(tA)=HR, 福岡BOYZ(tB)=Alliance, AAガールズ(tC)=CR
+  // 丸を付けたあとの待ち時間（既定15秒）はここでは 0（待ち時間は test/rules.js で確かめる）
+  assert.strictEqual(G('g_toy').tapCooldownSec, 15);
+  await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_toy' ? { ...g, tapCooldownSec: 0 } : g)) });
   await act('goto', { index: sceneIdx('g_toy') });
   await act('next'); // intro -> play（3秒カウントダウン）
   assert.strictEqual(admin.state.admin.live.phase, 'play');
@@ -104,6 +107,9 @@ const waitFor = async (fn, label, ms = 4000) => {
   await waitFor(() => P.p07.state.me.play && P.p07.state.me.play.questions, 'division questions');
   assert.deepStrictEqual(P.p07.state.me.play.questions.map((q) => q.id), [toyAL.id], 'Alliance gets only the Alliance picture');
   assert.deepStrictEqual(P.p11.state.me.play.questions.map((q) => q.id), [toyCR.id], 'CR gets only the CR picture');
+  const toyHR = G('g_toy').questions.find((q) => q.division === 'HR');
+  assert.ok(toyHR && /HR_left\.png$/.test(toyHR.image) && toyHR.spots.length === 10, 'HR picture');
+  assert.deepStrictEqual(P.p01.state.me.play.questions.map((q) => q.id), [toyHR.id], 'HR (東京一家) gets only the HR picture');
   assert.ok(!('spots' in P.p11.state.me.play.questions[0]), 'targets hidden before reveal');
   assert.deepStrictEqual(P.p01.state.view.game.questions, [], 'public view has no pictures (screen shows clock only)');
   assert.ok(!JSON.stringify(P.p01.state.view).includes(toyCR.id), 'question not broadcast');
@@ -161,7 +167,8 @@ const waitFor = async (fn, label, ms = 4000) => {
     seen.push(P.p01.state.me.play.rush.question.id);
     assert.ok((await answerRush(P.p01, true)).correct);
   }
-  assert.deepStrictEqual(seen, ['kart_CR_01', 'kart_CR_02', 'kart_CR_03'], 'CR questions in data order');
+  assert.deepStrictEqual(seen, ['kart_HR_01', 'kart_HR_02', 'kart_HR_03'], 'HR (東京一家) questions in data order');
+  assert.strictEqual(P.p11.state.me.play.rush.question.id, 'kart_CR_01', 'CR (AAガールズ) gets the CR questions');
   assert.strictEqual(P.p07.state.me.play.rush.question.id, 'kart_Alliance_01');
   assert.deepStrictEqual(P.p07.state.me.play.rush.question.options.map((o) => o.text), kart.questions.find((q) => q.id === 'kart_Alliance_01').options.map((o) => o.text), 'choices keep data order');
   const wrong = await answerRush(P.p07, false);

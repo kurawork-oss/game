@@ -370,7 +370,7 @@
       const cur = submitted || !open ? ans : (draft ? draft.value : undefined);
       const res = results[q.id];
       let body;
-      if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res);
+      if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res, edit ? tapLockOf(play, q.id) : null, edit ? play.tapCooldownSec : 0);
       else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
       else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !edit, act: 'draft' });
       return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
@@ -405,7 +405,12 @@
     const i = members.indexOf(pid);
     return MARK_COLORS[(i < 0 ? 0 : i) % MARK_COLORS.length];
   }
-  function tapHTML(q, taps, open, revealed, res) {
+  // 間違い探しの「次の丸まで待つ」時間（チームのだれかが丸を付けると、全員が tapCooldownSec 秒待つ）。待ち中でなければ null
+  function tapLockOf(play, qId) {
+    const lk = play && play.tapLock && play.tapLock[qId];
+    return lk && lk.until > Z.now() ? lk : null;
+  }
+  function tapHTML(q, taps, open, revealed, res, lock, cool) {
     const aspect = q.aspect || 0.75;
     const myId = ME && ME.me ? ME.me.id : '';
     const marks = (taps || []).map((t) => {
@@ -418,10 +423,14 @@
     for (const t of taps || []) if (t.by) counts[t.by] = (counts[t.by] || 0) + 1;
     const legend = Object.entries(counts).map(([pid, n]) => `<span class="who"><i style="background:${markColor(pid)}"></i>${esc((P(pid) || {}).name || '')} ${n}</span>`).join('');
     const z = local.zoom ? 'zoom' : '';
+    const lockBar = !open || !cool ? ''
+      : lock ? `<div class="tap-lock on" data-lock-until="${lock.until}">⏳ 次の丸まで あと <b>${Math.max(1, Math.ceil((lock.until - Z.now()) / 1000))}</b> 秒<small>${lock.by === myId ? 'あなたが丸を付けました' : `${esc(lock.byName || 'チームの人')}さんが丸を付けました`}・丸を消すのは今でもできます</small></div>`
+        : `<div class="tap-lock ready">✅ 丸を付けられます<small>1つ付けると、チーム全員が ${cool} 秒待ち。よく見てからタップ！</small></div>`;
     return `<div class="tap-tools"><button class="btn sm ${local.zoom ? 'on' : ''}" data-act="zoom">${local.zoom ? '🔍 元の大きさ' : '🔍 拡大して見る'}</button>
         ${revealed ? `<span class="muted" style="font-size:12px">緑の円＝正解の場所（◎ 見つけた／点線 見つけられなかった）</span>` : ''}</div>
       <div class="tap-scroll ${z}" data-scroll-key="L:${esc(q.id)}"><div class="tap-wrap"><img src="${esc(q.image)}" alt=""><span class="lbl">左の絵（見るだけ）</span></div></div>
-      <div class="tap-scroll ${z}" data-scroll-key="R:${esc(q.id)}"><div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div></div>
+      ${lockBar}
+      <div class="tap-scroll ${z}" data-scroll-key="R:${esc(q.id)}"><div class="tap-wrap ${lock ? 'cool' : ''}" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div></div>
       <div class="tap-info"><span>丸 <b>${(taps || []).length}</b> / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">丸をもう一度タップで消せます</span>' : ''}</div>
       ${legend ? `<div class="tap-legend">${legend}</div>` : ''}`;
   }
@@ -759,6 +768,13 @@
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     if (x < 0 || x > 100 || y < 0 || y > 100) return;
+    // 待ち時間中は付けられない（サーバーでも同じ判定をする）
+    const lock = tapLockOf(ME && ME.play, q.id);
+    if (lock) {
+      vibrate([30, 40, 30]);
+      Z.toast(`次の丸は あと${Math.max(1, Math.ceil((lock.until - Z.now()) / 1000))}秒 で付けられます`, 'error');
+      return;
+    }
     vibrate(20);
     // 押した場所にすぐ仮の丸を出す（サーバーから全員の丸が届いたら置き換わる）
     const tmp = document.createElement('span');
@@ -771,11 +787,27 @@
     if (!r.ok) Z.toast(r.error, 'error');
   }
 
+  // 間違い探しの待ち時間の表示（残り秒数）。0 になったら描き直して、また丸を付けられるようにする
+  function tickTapLock() {
+    const els = document.querySelectorAll('.tap-lock[data-lock-until]');
+    if (!els.length) return;
+    let done = false;
+    els.forEach((el) => {
+      const left = Number(el.dataset.lockUntil) - Z.now();
+      if (left <= 0) { done = true; el.removeAttribute('data-lock-until'); return; }
+      const b = el.querySelector('b');
+      const n = String(Math.max(1, Math.ceil(left / 1000)));
+      if (b && b.textContent !== n) b.textContent = n;
+    });
+    if (done) renderAll();
+  }
+
   // ---------------------------------------------------------
   // タイマーバー
   // ---------------------------------------------------------
   function tick() {
     requestAnimationFrame(tick);
+    tickTapLock();
     const bar = $('#timebar');
     if (!V || !ME || tab !== 'play') { bar.classList.add('hidden'); return; }
     const ts = Z.timerState(V.timer);
