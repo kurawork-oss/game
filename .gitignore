@@ -8,5 +8,3 @@ media/*
 bin/
 .version
 *.updating
-# 本番の名簿（個人情報。会場の PC にだけ置く）
-lib/data/roster.json

@@ -1,0 +1,131 @@
+{
+ "note": "本番の名簿（チーム・名前・大人/子供・競技対象・チーム戦の代表者・写真）。写真は media/ にある",
+ "participants": [
+  {
+   "id": "p01",
+   "teamId": "tA",
+   "name": "前田社長",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p01.webp"
+  },
+  {
+   "id": "p02",
+   "teamId": "tA",
+   "name": "木村",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p02.webp"
+  },
+  {
+   "id": "p03",
+   "teamId": "tA",
+   "name": "仲本",
+   "role": "adult",
+   "competing": true,
+   "leader": true,
+   "photo": "member-p03.webp"
+  },
+  {
+   "id": "p04",
+   "teamId": "tA",
+   "name": "あいりさん",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p04.webp"
+  },
+  {
+   "id": "p05",
+   "teamId": "tA",
+   "name": "あいと",
+   "role": "child",
+   "competing": true
+  },
+  {
+   "id": "p06",
+   "teamId": "tA",
+   "name": "はやと",
+   "role": "child",
+   "competing": false
+  },
+  {
+   "id": "p07",
+   "teamId": "tB",
+   "name": "中倉",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p07.webp"
+  },
+  {
+   "id": "p08",
+   "teamId": "tB",
+   "name": "太田",
+   "role": "adult",
+   "competing": true,
+   "leader": true,
+   "photo": "member-p08.webp"
+  },
+  {
+   "id": "p09",
+   "teamId": "tB",
+   "name": "板東",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p09.webp"
+  },
+  {
+   "id": "p10",
+   "teamId": "tB",
+   "name": "しゅうと",
+   "role": "child",
+   "competing": true
+  },
+  {
+   "id": "p11",
+   "teamId": "tC",
+   "name": "小湊",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p11.webp"
+  },
+  {
+   "id": "p12",
+   "teamId": "tC",
+   "name": "林",
+   "role": "adult",
+   "competing": true,
+   "leader": true,
+   "photo": "member-p12.webp"
+  },
+  {
+   "id": "p13",
+   "teamId": "tC",
+   "name": "三ヶ尻",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p13.webp"
+  },
+  {
+   "id": "p14",
+   "teamId": "tC",
+   "name": "小田",
+   "role": "adult",
+   "competing": true,
+   "photo": "member-p14.webp"
+  },
+  {
+   "id": "p15",
+   "teamId": "tC",
+   "name": "おうせい",
+   "role": "child",
+   "competing": true
+  },
+  {
+   "id": "p16",
+   "teamId": "tC",
+   "name": "ふうき",
+   "role": "child",
+   "competing": false
+  }
+ ]
+}
