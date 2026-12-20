@@ -50,7 +50,7 @@
     if (!s) { app.innerHTML = '<div class="wrap"><div class="card">シーンがありません</div></div>'; return; }
     const cue = V.cue;
     app.innerHTML = `<div class="wrap">
-      <header><span class="conn" title="接続状態"></span><div class="brand">LIVANT<small>進行タイマー</small></div>
+      <header><span class="conn" title="接続状態"></span><div class="brand">LIVANT<small>進行タイマー</small></div>${V.rehearsal ? `<span class="tag red">リハーサル中${V.rehearsal.speed > 1 ? ' ・ ' + V.rehearsal.speed + '倍速' : ''}</span>` : ''}
         <button class="tag" data-sound style="border:0;cursor:pointer">${sound ? '🔔 通知音ON' : '🔕 通知音OFF'}</button>
         <div class="now" data-now>--:--:--</div></header>
       ${cue ? `<div class="card" id="cue"><div class="lbl">📢 カンペ ・ ${S.hm(cue.at)}</div><div class="txt">${esc(cue.text)}</div></div>` : ''}

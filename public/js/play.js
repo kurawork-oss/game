@@ -71,12 +71,21 @@
     $('#app').classList.remove('hidden');
     renderTop();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    const html = tab === 'play' ? playView() : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView();
+    const html = (V.rehearsal ? '<div class="rh-strip">🎬 リハーサル中（本番ではありません）</div>' : '')
+      + (tab === 'play' ? playView() : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView());
     if (html !== lastKey) {
       const ae = document.activeElement;
       const focusId = ae && ae.dataset && ae.dataset.q && ae.tagName === 'INPUT' ? ae.dataset.q : null;
+      const scrolls = {};
+      document.querySelectorAll('[data-scroll-key]').forEach((el) => { scrolls[el.dataset.scrollKey] = [el.scrollLeft, el.scrollTop]; });
+      // 間違い探しの絵は作り直さずに使い回す（チームの誰かが丸を付けるたびに絵がちらつかないように）
+      const imgKey = (im) => `${(im.closest('[data-scroll-key]') || { dataset: {} }).dataset.scrollKey || ''}|${im.getAttribute('src')}`;
+      const keepImgs = new Map();
+      document.querySelectorAll('#view .tap-wrap img').forEach((im) => keepImgs.set(imgKey(im), im));
       lastKey = html;
       $('#view').innerHTML = html;
+      if (keepImgs.size) document.querySelectorAll('#view .tap-wrap img').forEach((im) => { const old = keepImgs.get(imgKey(im)); if (old && old.complete) im.replaceWith(old); });
+      document.querySelectorAll('[data-scroll-key]').forEach((el) => { const v = scrolls[el.dataset.scrollKey]; if (v) { el.scrollLeft = v[0]; el.scrollTop = v[1]; } });
       if (focusId) {
         const el = document.querySelector(`input[data-q="${CSS.escape(focusId)}"]`);
         if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
@@ -121,7 +130,8 @@
     switch (s.type) {
       case 'lobby':
         return `<div class="card center"><div class="code">REGISTRATION COMPLETE</div><div class="wait-anim">🛰️</div>
-          <div class="big">エージェント登録完了！</div><p class="muted">スクリーンを見て待機してください。<br>パスポートタブでアバターを変更できます。</p></div>${navigatorCard(C(s.characterId), s.navigator)}`;
+          <div class="big">エージェント登録完了！</div><p class="muted">スクリーンを見て待機してください。<br>パスポートタブでアバターを変更できます。</p>
+          ${isLeader() ? '<p><span class="pill gold">あなたはチームの回答代表者です</span><br><span class="muted" style="font-size:12px">チーム戦はこのスマホで回答します。電池と通信に気をつけてください</span></p>' : ''}</div>${navigatorCard(C(s.characterId), s.navigator)}`;
       case 'story': {
         const lines = s.lines || [];
         return `<div class="card center"><div class="code">${esc(s.code || 'STORY')}</div><div class="wait-anim">📺</div><div class="big">スクリーンに注目！</div><p class="muted">${esc(s.title)}</p></div>
@@ -154,10 +164,11 @@
     const head = `<div class="code">${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム戦' : '個人戦'}</div><h2 style="margin:4px 0 0">${esc(g.title)}</h2>`;
     if (g.phase === 'intro') {
       return `<div class="card">${head}<p class="muted" style="margin:4px 0 12px">${esc(g.subtitle || '')}</p><ol class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${refLine(g)}</div>
-        ${divisionNote(g)}
+        ${divisionNote(g)}${roleNote(g)}
         ${g.navigator ? navigatorCard(C(g.navigator.characterId), g.navigator.text) : ''}
         <div class="card center muted">スタートの合図を待て…</div>`;
     }
+    if (g.phase === 'memory' && ME.play && ME.play.sitOut) return sitOutCard(head);
     if (g.phase === 'memory') {
       if (g.memory && g.memory.grid) {
         const setNo = g.sets ? `SET ${g.sets.index + 1} / ${g.sets.count}` : '';
@@ -173,8 +184,10 @@
       return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの図鑑を<br>覚えろ！</div><p class="muted">名前・色・タイプ</p></div>`;
     }
     const play = ME.play || {};
+    if (play.sitOut && !['intro', 'result'].includes(g.phase)) return sitOutCard(head);
     if (play.noDivision && g.phase !== 'result') return `<div class="card center">${head}<div class="wait-anim">⚠️</div><div class="big">事業部が未設定です</div><p class="muted">あなたのチームの事業部（CR／アライアンス）が登録されていません。運営スタッフに伝えてください。</p></div>`;
     if (g.phase === 'review') return reviewView(g, play, head);
+    if (g.phase === 'result' && play.sitOut) return `<div class="card center">${head}<div class="wait-anim">📣</div><div class="big">応援ありがとう！</div><p class="muted">結果はスクリーンで発表中</p></div>`;
     if (g.phase === 'result') {
       const sm = play.summary || {};
       return `<div class="card center">${head}<div class="result-box"><div class="code">MISSION RESULT</div>
@@ -187,6 +200,20 @@
     return hostView(g, play, head);
   }
 
+  const isLeader = () => V.meta.teamSubmit === 'leader' && ME.team && ME.team.leaderId === ME.me.id;
+  // 子供は個人戦に出ない（チーム戦のポイントだけ入る）
+  const sitOutCard = (head) => `<div class="card center">${head}<div class="wait-anim">📣</div><div class="big">このミッションは<br>大人の個人戦！</div>
+    <p>子供エージェントは<b class="gold">応援係</b>。スクリーンを見て、チームの大人を応援しよう！</p>
+    <p class="muted" style="font-size:13px">子供エージェントには、チーム戦でチームがとったポイントが入ります</p></div>`;
+  // チーム戦で、回答はチームの代表者のスマホだけ
+  const leaderLine = (play) => `<div class="watch-only">📱 回答は代表の <b>${esc((play.watchOnly && play.watchOnly.leaderName) || '代表者')}</b> さんのスマホで行います<br><span>チームで相談して、代表者に伝えよう（この画面は見るだけ）</span></div>`;
+  const roleNote = (g) => {
+    const play = ME.play || {};
+    if (play.sitOut) return '<div class="card center"><span class="pill">子供エージェントは応援係（大人の個人戦）</span></div>';
+    if (g.scope === 'team' && play.watchOnly) return `<div class="card">${leaderLine(play)}</div>`;
+    if (g.scope === 'team' && ME.canSubmit && isLeader()) return '<div class="card center"><span class="pill gold">あなたはチームの回答代表者です。このスマホで回答してください</span></div>';
+    return '';
+  };
   const refLine = (g) => (g.ref ? `<div class="ref-line">REF ${esc(g.ref)}</div>` : '');
   const divName = (d) => (d === 'Alliance' ? 'アライアンス' : d || '');
   const divisionNote = (g) => (g.divisional && ME.play && ME.play.division ? `<div class="card center"><span class="pill">${esc(divName(ME.play.division))} の問題が出ます</span></div>` : '');
@@ -235,6 +262,12 @@
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
         <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>`;
     }
+    if (g.scope === 'team' && play.watchOnly) {
+      const d = play.draft;
+      const opts = q.type === 'choice' ? optionsHTML(q, { chosen: d ? d.value : null, disabled: true }) : '';
+      return `<div class="card">${qhead}${opts}
+        ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}${leaderLine(play)}</div>`;
+    }
     if (q.type === 'text') {
       return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
         <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div></div>`;
@@ -269,6 +302,8 @@
     const qs = sheetQs(g);
     const submitted = !!play.submitted;
     const open = g.phase === 'play' && !submitted;
+    const watch = g.scope === 'team' && !!play.watchOnly;
+    const edit = open && !watch;
     const results = play.results || {};
     const parts = [];
     if ((g.suspects || []).length) {
@@ -284,15 +319,22 @@
       const cur = submitted || !open ? ans : (draft ? draft.value : undefined);
       const res = results[q.id];
       let body;
-      if (q.type === 'tap') body = tapHTML(q, cur || [], open, revealed);
-      else if (q.type === 'text') body = open ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
-      else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !open, act: 'draft' });
+      if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res);
+      else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
+      else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !edit, act: 'draft' });
       return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
         ${revealed && res ? `<div class="center" style="margin-top:6px"><span class="pill ${res.score > 0 ? 'ok' : 'red'}">${res.score > 0 ? `◯ +${res.score} COIN` : '× 0 COIN'}</span></div>` : ''}
-        ${draft && open && g.scope === 'team' && draft.by && draft.by !== ME.me.id ? `<div class="draft-by">最終更新：${esc((P(draft.by) || {}).name || '')}</div>` : ''}</div>`;
+        ${draft && edit && g.scope === 'team' && q.type !== 'tap' && draft.by && draft.by !== ME.me.id ? `<div class="draft-by">最終更新：${esc((P(draft.by) || {}).name || '')}</div>` : ''}</div>`;
     }).join('');
-    parts.push(`<div class="card">${head}${g.scope === 'team' && open ? '<p class="muted" style="font-size:13px">選択内容はチーム全員にリアルタイム共有されます</p>' : ''}${qhtml}
-      ${open ? (g.scope === 'team' && !ME.canSubmit ? '<div class="muted center">提出はチーム代表者が行います</div>' : `<button class="btn" data-act="sheetSubmit">${g.scope === 'team' ? 'チームの回答を提出' : '回答を提出'}</button>`) : ''}
+    const allTap = g.scope === 'team' && qs.some((q) => q.type === 'tap') && !watch;
+    const topNote = watch && open ? leaderLine(play)
+      : allTap && open ? '<p class="muted" style="font-size:13px;margin:6px 0">チームのみんなが付けた丸は、全員のスマホにすぐ出ます（色で誰の丸か分かります）</p>'
+        : g.scope === 'team' && open ? '<p class="muted" style="font-size:13px">選んだ答えはチーム全員のスマホにリアルタイムで表示されます</p>' : '';
+    const submitLine = !open ? '' : watch ? leaderLine(play)
+      : g.scope === 'team' && !play.canSubmit && play.canSubmit !== undefined ? `<div class="watch-only">📱 提出は代表の <b>${esc(play.leaderName || '代表者')}</b> さんが行います<br><span>丸はみんなで付けられます。見つけたらどんどんタップ！（時間切れのときは、その時点の丸で自動提出）</span></div>`
+        : `<button class="btn" data-act="sheetSubmit">${g.scope === 'team' ? 'チームの回答を提出' : '回答を提出'}</button>`;
+    parts.push(`<div class="card">${head}${topNote}${qhtml}
+      ${submitLine}
       ${submitted ? `<div class="locked">${play.submitted.auto ? '時間切れのため、その時点の回答で自動提出されました' : '提出済み！'}<br><span class="muted" style="font-weight:400">正解発表を待て…</span></div>` : ''}
       ${!open && !submitted && g.phase === 'closed' ? '<div class="locked">締切！</div>' : ''}</div>`);
     return parts.join('');
@@ -304,13 +346,33 @@
     return (play.gameId === g.id && play.questions) || g.questions || [];
   }
 
-  function tapHTML(q, taps, open, revealed) {
+  // 間違い探し：左の絵（見るだけ）と右の絵（タップで丸）。チーム戦は全員の丸を色分けで表示。🔍 で2倍に拡大（左右いっしょに動く）
+  const MARK_COLORS = ['#ff5c6c', '#4fc8ec', '#f2c55c', '#5fd08a', '#a879f0', '#ff9f43', '#ff7ac8'];
+  function markColor(pid) {
+    const me = ME && ME.me;
+    const members = V.participants.filter((p) => me && p.teamId === me.teamId).map((p) => p.id);
+    const i = members.indexOf(pid);
+    return MARK_COLORS[(i < 0 ? 0 : i) % MARK_COLORS.length];
+  }
+  function tapHTML(q, taps, open, revealed, res) {
     const aspect = q.aspect || 0.75;
-    const marks = (taps || []).map((t, i) => `<span class="tap-mark" style="left:${t.x}%;top:${t.y}%">${i + 1}</span>`).join('');
-    const spots = revealed && q.spots ? q.spots.map((s) => `<span class="tap-spot" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
-    return `<div class="tap-wrap" style="margin-bottom:8px"><img src="${esc(q.image)}" alt=""><span class="lbl">左の絵（見るだけ）</span></div>
-      <div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div>
-      <div class="tap-info"><span>マーク ${taps.length} / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">マークをもう一度タップで取消</span>' : ''}</div>`;
+    const myId = ME && ME.me ? ME.me.id : '';
+    const marks = (taps || []).map((t) => {
+      const who = t.by ? P(t.by) : null;
+      return `<span class="tap-mark ${t.by && t.by === myId ? 'mine' : ''}" data-mx="${t.x}" data-my="${t.y}" style="left:${t.x}%;top:${t.y}%;--mc:${markColor(t.by || myId)}">${esc(who ? Z.initial(who) : '')}</span>`;
+    }).join('');
+    const hit = new Set((res && res.hits) || []);
+    const spots = revealed && q.spots ? q.spots.map((s, i) => `<span class="tap-spot ${hit.has(i) ? 'hit' : 'miss'}" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
+    const counts = {};
+    for (const t of taps || []) if (t.by) counts[t.by] = (counts[t.by] || 0) + 1;
+    const legend = Object.entries(counts).map(([pid, n]) => `<span class="who"><i style="background:${markColor(pid)}"></i>${esc((P(pid) || {}).name || '')} ${n}</span>`).join('');
+    const z = local.zoom ? 'zoom' : '';
+    return `<div class="tap-tools"><button class="btn sm ${local.zoom ? 'on' : ''}" data-act="zoom">${local.zoom ? '🔍 元の大きさ' : '🔍 拡大して見る'}</button>
+        ${revealed ? `<span class="muted" style="font-size:12px">緑の円＝正解の場所（◎ 見つけた／点線 見つけられなかった）</span>` : ''}</div>
+      <div class="tap-scroll ${z}" data-scroll-key="L:${esc(q.id)}"><div class="tap-wrap"><img src="${esc(q.image)}" alt=""><span class="lbl">左の絵（見るだけ）</span></div></div>
+      <div class="tap-scroll ${z}" data-scroll-key="R:${esc(q.id)}"><div class="tap-wrap" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div></div>
+      <div class="tap-info"><span>丸 <b>${(taps || []).length}</b> / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">丸をもう一度タップで消せます</span>' : ''}</div>
+      ${legend ? `<div class="tap-legend">${legend}</div>` : ''}`;
   }
 
   // ---- rush（連続回答） ----
@@ -473,6 +535,7 @@
     const play = (ME && ME.play) || {};
     Z.audioUnlock();
     switch (act) {
+      case 'zoom': local.zoom = !local.zoom; lastKey = ''; renderAll(); return;
       case 'claim': {
         const p = P(el.dataset.pid);
         if (!p) return;
@@ -574,6 +637,20 @@
     }
   });
 
+  // 拡大中：左右の絵をいっしょにスクロール
+  let syncing = false;
+  document.addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (syncing || !el.dataset || !el.dataset.scrollKey) return;
+    const id = el.dataset.scrollKey.slice(2);
+    const other = document.querySelector(`[data-scroll-key="${el.dataset.scrollKey[0] === 'L' ? 'R' : 'L'}:${CSS.escape(id)}"]`);
+    if (!other) return;
+    syncing = true;
+    other.scrollLeft = el.scrollLeft;
+    other.scrollTop = el.scrollTop;
+    requestAnimationFrame(() => { syncing = false; });
+  }, true);
+
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (!el.classList.contains('txt')) return;
@@ -592,23 +669,43 @@
     return sheetQs(g).find((q) => q.id === qId) || null;
   }
 
+  // 丸を付ける／消す。位置は「絵が実際に表示されている部分」に対する割合（%）。
+  // 見えている丸の上をタップしたときだけ「消す」、それ以外は「付ける」。サーバーで1つずつ足し引きするので、
+  // チームの何人かが同じ違いを同時に押しても丸は消えない
   async function onTap(e, wrap) {
     const g = V && V.game;
     const q = findQ(wrap.dataset.tap);
-    if (!g || !q) return;
-    const rect = wrap.getBoundingClientRect();
+    const img = wrap.querySelector('img');
+    if (!g || !q || !img) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    let hitMark = null;
+    let best = 22; // 丸（直径32px）の上か、そのすぐ近く
+    wrap.querySelectorAll('.tap-mark:not(.pending)').forEach((m) => {
+      const r = m.getBoundingClientRect();
+      const d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY);
+      if (d <= best) { best = d; hitMark = m; }
+    });
+    if (hitMark) {
+      vibrate(15);
+      hitMark.classList.add('pending');
+      const r = await Z.emit(socket, 'player:tap', { gameId: g.id, qId: q.id, x: Number(hitMark.dataset.mx), y: Number(hitMark.dataset.my), remove: true });
+      hitMark.classList.remove('pending');
+      if (!r.ok) Z.toast(r.error, 'error');
+      return;
+    }
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
-    const play = ME.play || {};
-    const cur = (play.drafts && play.drafts[q.id] && play.drafts[q.id].value) || [];
-    const aspect = q.aspect || 0.75;
-    const near = cur.findIndex((t) => Math.hypot(t.x - x, (t.y - y) * aspect) < 5);
-    let next;
-    if (near >= 0) next = cur.filter((_, i) => i !== near);
-    else if (cur.length >= q.maxTaps) return Z.toast(`マークは最大 ${q.maxTaps} 個までです`, 'error');
-    else next = cur.concat({ x, y });
+    if (x < 0 || x > 100 || y < 0 || y > 100) return;
     vibrate(20);
-    const r = await Z.emit(socket, 'player:draft', { gameId: g.id, qId: q.id, value: next });
+    // 押した場所にすぐ仮の丸を出す（サーバーから全員の丸が届いたら置き換わる）
+    const tmp = document.createElement('span');
+    tmp.className = 'tap-mark pending';
+    tmp.style.left = x + '%';
+    tmp.style.top = y + '%';
+    wrap.appendChild(tmp);
+    const r = await Z.emit(socket, 'player:tap', { gameId: g.id, qId: q.id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+    tmp.remove();
     if (!r.ok) Z.toast(r.error, 'error');
   }
 

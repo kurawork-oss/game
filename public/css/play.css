@@ -83,8 +83,19 @@ body.play { min-height: 100vh; min-height: 100dvh; background: radial-gradient(e
 .tap-wrap { position: relative; border-radius: 12px; overflow: hidden; border: 2px solid var(--line); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .tap-wrap img { width: 100%; display: block; pointer-events: none; }
 .tap-wrap .lbl { position: absolute; left: 8px; top: 6px; background: rgba(9,26,50,.85); padding: 2px 10px; border-radius: 6px; font-family: var(--mono); font-size: 12px; font-weight: 900; letter-spacing: .15em; }
-.tap-mark { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 4px solid var(--danger); box-shadow: 0 0 0 2px #fff; animation: pop .3s both; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 13px; text-shadow: 0 0 3px #000; }
-.tap-spot { position: absolute; border: 4px solid var(--ok); border-radius: 50%; transform: translate(-50%, -50%); }
+.tap-mark { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; border: 4px solid var(--mc, var(--danger)); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.5); animation: pop .3s both; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 10px; line-height: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.tap-mark.mine { border-width: 5px; }
+.tap-mark.pending { border-style: dashed; border-color: #fff; opacity: .8; }
+.tap-spot { position: absolute; border: 4px solid var(--ok); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.tap-spot.hit { background: rgba(61,220,132,.28); }
+.tap-spot.miss { border-style: dashed; }
+.tap-scroll { margin-bottom: 8px; border-radius: 12px; overflow: hidden; }
+.tap-scroll.zoom { overflow: auto; max-height: 44vh; -webkit-overflow-scrolling: touch; border: 2px solid var(--accent); }
+.tap-scroll.zoom .tap-wrap { width: 200%; border: 0; border-radius: 0; }
+.tap-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
+.tap-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; margin-top: 4px; color: var(--muted); }
+.tap-legend .who { display: inline-flex; align-items: center; gap: 4px; }
+.tap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .tap-info { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-weight: 800; }
 
 /* sheet */
@@ -179,3 +190,13 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 .rv-b { flex: 1; min-width: 0; }
 .rv-q { font-size: 13px; line-height: 1.5; }
 .rv-a { font-size: 14px; font-weight: 800; margin-top: 2px; }
+
+/* チーム戦：回答は代表者のスマホだけ */
+.watch-only { margin: 12px 0 4px; padding: 14px; border-radius: 14px; background: rgba(79,200,236,.1); border: 1px solid rgba(79,200,236,.45); text-align: center; font-size: 15px; line-height: 1.6; }
+.watch-only b { color: var(--gold); }
+.watch-only span { color: var(--muted); font-size: 12px; }
+/* リハーサル中の表示 */
+.rh-strip { margin: 0 0 10px; padding: 6px 10px; border-radius: 10px; background: rgba(255,92,108,.18); border: 1px solid rgba(255,92,108,.6); color: #ffb3ba; font-weight: 900; font-size: 13px; text-align: center; letter-spacing: .05em; }
+
+.tap-tools .btn { display: inline-block; width: auto; padding: 8px 14px; font-size: 14px; border-radius: 10px; background: rgba(79,200,236,.18); color: var(--text); border: 1px solid var(--accent); }
+.tap-tools .btn.on { background: var(--accent); color: #0a1322; }

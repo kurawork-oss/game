@@ -67,6 +67,9 @@ const waitFor = async (fn, label, ms = 4000) => {
   const G = (id) => C.games.find((g) => g.id === id);
   const coins = (pid) => admin.state.admin.scores.individual.concat(admin.state.admin.scores.junior).find((r) => r.pid === pid)?.coins || 0;
 
+  // この通しテストは「代表者なし＝チーム全員が回答できる」形で確かめる（名簿ファイルで代表者が決まっていても外す）
+  for (const t of C.teams) await act('setLeader', { teamId: t.id, pid: '' });
+
   // 不正パスワードは拒否
   const bad = client({ role: 'admin', password: 'x' });
   await waitFor(() => bad.disconnected, 'bad admin rejected');
@@ -104,18 +107,18 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(!('spots' in P.p11.state.me.play.questions[0]), 'targets hidden before reveal');
   assert.deepStrictEqual(P.p01.state.view.game.questions, [], 'public view has no pictures (screen shows clock only)');
   assert.ok(!JSON.stringify(P.p01.state.view).includes(toyCR.id), 'question not broadcast');
-  const early = await P.p01.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
-  assert.ok(early.ok, 'draft during countdown is allowed');
+  // カウントダウン中は丸を付けられない（スタートの合図まで待つ）
+  const early = await P.p01.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: 50, y: 50 });
+  assert.ok(!early.ok, 'no marks during the countdown');
   const r0 = await P.p01.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(!r0.ok || true);
   await sleep(3100);
   const taps = (q, idxs) => idxs.map((i) => ({ x: q.spots[i].x + 1, y: q.spots[i].y - 1 }));
-  let r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: [] });
+  const tapAll = async (s, q, list) => { for (const t of list) { const x = await s.call('player:tap', { gameId: 'g_toy', qId: q.id, x: t.x, y: t.y }); assert.ok(x.ok, x.error); } };
+  let r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: 50, y: 50 });
   assert.ok(!r.ok, 'other division picture rejected');
-  r = await P.p07.call('player:draft', { gameId: 'g_toy', qId: toyAL.id, value: taps(toyAL, [3]).concat([{ x: 2, y: 2 }]) });
-  assert.ok(r.ok, r.error);
-  r = await P.p11.call('player:draft', { gameId: 'g_toy', qId: toyCR.id, value: taps(toyCR, [0, 1, 2, 3, 4]) });
-  assert.ok(r.ok, r.error);
+  await tapAll(P.p07, toyAL, taps(toyAL, [3]).concat([{ x: 2, y: 2 }]));
+  await tapAll(P.p11, toyCR, taps(toyCR, [0, 1, 2, 3, 4]));
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
   assert.ok(r.ok, r.error);
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
@@ -292,10 +295,12 @@ const waitFor = async (fn, label, ms = 4000) => {
   // チームスコア（平均）
   const sc = admin.state.admin.scores;
   const tB = sc.teams.find((t) => t.tid === 'tB');
-  const tBmembers = ['p07', 'p08', 'p09', 'p10'];
-  const avg = tBmembers.reduce((s, pid) => s + coins(pid), 0) / 4;
+  // 子供（p10）はチームの平均に入れない（大人の平均）
+  const tBmembers = ['p07', 'p08', 'p09'];
+  const avg = tBmembers.reduce((s, pid) => s + coins(pid), 0) / 3;
   assert.strictEqual(tB.score, Math.round(avg * 10) / 10);
-  console.log('✓ チーム順位＝メンバー平均');
+  assert.strictEqual(tB.members, 3);
+  console.log('✓ チーム順位＝大人メンバーの平均');
 
   // ランキング段階公開
   const rIdx = C.scenes.findIndex((s) => s.type === 'ranking' && s.stepReveal);

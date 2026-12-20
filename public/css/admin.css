@@ -185,3 +185,28 @@ table.t td input, table.t td select { width: 100%; }
 .mf-thumb.empty { opacity: .35; }
 .upl { margin-top: 6px; }
 .upl.err .prog i { background: var(--danger); }
+/* 本番スタート（ここから自動で約60分） */
+.big-next.start { background: linear-gradient(90deg, #ff7a59, #ffb35c); font-size: 24px; padding: 22px; box-shadow: 0 6px 24px rgba(255,122,89,.35); }
+.start-note { margin: -4px 0 12px; padding: 8px 12px; border-radius: 10px; background: rgba(255,179,92,.1); border: 1px solid rgba(255,179,92,.45); font-size: 13px; line-height: 1.6; }
+.start-note b { color: var(--gold); }
+/* リハーサル */
+.rehearsal { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; margin: -4px 0 12px; font-size: 13px; background: rgba(255,255,255,.04); border: 1px dashed rgba(222,234,248,.35); }
+.rehearsal.on { background: rgba(255,92,108,.14); border: 2px solid rgba(255,92,108,.7); }
+.rehearsal .rh-tag { font-weight: 900; white-space: nowrap; }
+.rehearsal.on .rh-tag { color: #ff8f9a; font-size: 16px; }
+.rehearsal .rh-msg { flex: 1; min-width: 220px; line-height: 1.5; }
+.rehearsal .rh-msg b { color: var(--gold); }
+/* チーム戦の回答代表者 */
+.leader-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 3px 0; font-size: 13px; }
+.leader-row select { max-width: 170px; }
+.team-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+
+/* 本番前チェック（ロビー） */
+.preflight { border: 1px solid var(--line, #2a3550); border-left: 4px solid var(--ok, #3ccf8e); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: rgba(60, 207, 142, 0.06); }
+.preflight.ng { border-left-color: var(--warn, #f0b429); background: rgba(240, 180, 41, 0.07); }
+.preflight .pf-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.preflight .pf-head label { margin-left: auto; }
+.preflight .pf-row { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; flex-wrap: wrap; }
+.preflight .pf-row b { min-width: 120px; }
+.preflight .pf-row .pf-t { flex: 1; min-width: 200px; }
+.preflight .pf-row.ng .pf-t { color: var(--warn, #f0b429); }
