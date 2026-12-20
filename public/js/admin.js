@@ -998,7 +998,7 @@
             : '<div class="muted" style="font-size:12px">ゲーム中のBGM：タイムラインにこのゲームの場面を入れると設定できます</div>';
         })()}
         ${g.scope === 'team' ? F('チーム戦の操作', p + '.teamDraft', 'select', { options: [['leader', '代表者のスマホだけ'], ['all', 'みんなで選べる・丸を付けられる（提出は代表者）']] }) : ''}
-        ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) : ''}
+        ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>

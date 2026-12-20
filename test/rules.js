@@ -60,6 +60,14 @@ const waitFor = async (fn, label, ms = 4000) => {
   const legacyToy = legacy.games.find((g) => g.id === 'g_toy');
   delete legacyToy.teamDraft; delete legacyToy.tapTolerance; delete legacyToy.bgVideo; delete legacyToy.bgVideoWhen; delete legacyToy.bgVideoOpacity;
   legacyToy.rules[2] = '右の絵だけをタップ。チーム全員のマークが共有される';
+  // 以前のデータ：HR の問題なし・東京一家は CR・15秒の待ち時間なし
+  legacyToy.questions = legacyToy.questions.filter((q) => q.division !== 'HR');
+  delete legacyToy.tapCooldownSec;
+  legacyToy.rules = legacyToy.rules.filter((r) => !r.includes('15秒')).map((r) => r.replace('CR・アライアンス・HR は', 'CR・アライアンスは'));
+  const legacyKart = legacy.games.find((g) => g.id === 'g_kart');
+  legacyKart.questions = legacyKart.questions.filter((q) => q.division !== 'HR');
+  legacyKart.rules = legacyKart.rules.map((r) => r.replace('CR・アライアンス・HR は', 'CR・アライアンスは'));
+  legacy.teams.find((t) => t.id === 'tA').division = 'CR';
   // 以前のエンディング（動画 ending.mp4・曲はくり返し・180秒）
   const legacyEnd = legacy.scenes.find((s) => s.type === 'ending');
   Object.assign(legacyEnd, { video: 'ending.mp4', duration: 180 });
@@ -108,6 +116,20 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(toy.teamDraft, 'all', '間違い探しはチーム全員が丸を付けられる');
     assert.strictEqual(toy.tapTolerance, 1.6);
     assert.ok(/みんなが丸を付けられ/.test(toy.rules[2]), toy.rules[2]);
+    // HR（東京一家）
+    assert.ok(C().upgradesApplied.includes('2026-12-21-hr-division'));
+    assert.strictEqual(C().teams.find((t) => t.name === '東京一家').division, 'HR', '東京一家は HR');
+    const hrToy = toy.questions.filter((q) => q.division === 'HR');
+    assert.strictEqual(hrToy.length, 1, 'HR の間違い探し');
+    assert.strictEqual(hrToy[0].spots.length, 10);
+    assert.ok(/HR_right\.png$/.test(hrToy[0].image2));
+    const hrKart = C().games.find((g) => g.id === 'g_kart').questions.filter((q) => q.division === 'HR');
+    assert.strictEqual(hrKart.length, 70, 'HR の4択70問');
+    assert.strictEqual(hrKart.filter((q) => !q.spare).length, 50, '本番50問・予備20問');
+    assert.strictEqual(toy.tapCooldownSec, 15, '丸を付けたら15秒待ち');
+    assert.ok(toy.rules.includes('CR・アライアンス・HR は、それぞれ自分の事業部の絵'));
+    assert.strictEqual(toy.rules.indexOf('丸を1つ付けたら、チームの全員が15秒間は次の丸を付けられない（あてずっぽう防止）'), 3, '待ち時間のルールは「右の絵だけをタップ」の次');
+    assert.ok(C().games.find((g) => g.id === 'g_kart').rules.includes('CR・アライアンス・HR は、それぞれ自分の事業部の問題'));
     const end = C().scenes.find((s) => s.type === 'ending');
     assert.strictEqual(end.video, '', 'エンディングは動画なし（黒い画面のエンドロール）');
     assert.strictEqual(end.bgm, 'bgm_ending.mp3');
@@ -118,7 +140,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, ['E-07'], '証拠 E-07 は Vol.4 の始めに出る');
     assert.strictEqual(C().evidence.find((e) => e.id === 'E-07').source, 'ログ照合');
     assert.strictEqual(C().scenes.find((s) => s.id === 's10').bgm, 'none', 'MISSION 03 の曲は中間発表の前で止まる');
-    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし）');
+    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし・東京一家は HR）');
   }
 
   await act('autoPilot', { on: false });
@@ -219,6 +241,35 @@ const waitFor = async (fn, label, ms = 4000) => {
     const [s1, s2, s3] = q.spots;
     const tap = (who, x, y, qid = q.id, remove = false) => P[who].call('player:tap', { gameId: 'g_toy', qId: qid, x, y, remove });
     const marks = (who, qid = q.id) => ((P[who].state.me.play.drafts || {})[qid] || {}).value || [];
+    const setCool = (sec) => act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_toy' ? { ...g, tapCooldownSec: sec } : g)) });
+    // あてずっぽう防止：だれかが丸を1つ付けたら、チームの全員が15秒は次の丸を付けられない（消すのはいつでも・別のチームは関係なし）
+    {
+      assert.strictEqual(P.p01.state.me.play.tapCooldownSec, 15);
+      r = await tap('p02', s1.x, s1.y); assert.ok(r.ok, r.error);
+      r = await tap('p01', s2.x, s2.y);
+      assert.ok(!r.ok && r.locked && r.wait >= 14 && r.wait <= 15, '15秒は次の丸を付けられない：' + JSON.stringify(r));
+      assert.ok(r.error.includes(person('p02').name), '付けた人の名前：' + r.error);
+      await waitFor(() => P.p05.state.me.play.tapLock && P.p05.state.me.play.tapLock[q.id] && P.p05.state.me.play.tapLock[q.id].by === 'p02', 'チーム全員のスマホに待ち時間');
+      assert.strictEqual(P.p05.state.me.play.tapLock[q.id].byName, person('p02').name);
+      r = await tap('p02', s3.x, s3.y); assert.ok(!r.ok && r.locked, '付けた本人も待つ');
+      r = await tap('p02', s1.x, s1.y, q.id, true); assert.ok(r.ok && r.removed, '待ち中でも丸は消せる');
+      r = await tap('p02', s1.x, s1.y); assert.ok(!r.ok && r.locked, '消しても待ち時間は戻らない');
+      const oq = P.p07.state.me.play.questions[0].id;
+      assert.ok(!(P.p07.state.me.play.tapLock || {})[oq], '別のチームは待たない');
+      r = await tap('p07', 50, 50, oq); assert.ok(r.ok && !r.dup, r.error);
+      r = await tap('p07', 50, 50, oq, true); assert.ok(r.ok && r.removed);
+      // 待ち時間が終われば、また付けられる（1秒にして確かめる）
+      await setCool(1);
+      await sleep(1100);
+      r = await tap('p01', s2.x, s2.y); assert.ok(r.ok, '設定を変えると、すぐその秒数になる：' + r.error);
+      r = await tap('p05', s3.x, s3.y); assert.ok(!r.ok && r.locked && r.wait === 1);
+      await sleep(1100);
+      r = await tap('p05', s3.x, s3.y); assert.ok(r.ok, '待ち時間が終われば付けられる：' + r.error);
+      r = await tap('p01', s2.x, s2.y, q.id, true); assert.ok(r.ok && r.removed);
+      r = await tap('p05', s3.x, s3.y, q.id, true); assert.ok(r.ok && r.removed);
+      await setCool(0); // ここから先は待ちなしで確かめる
+      await waitFor(() => marks('p01').length === 0 && !P.p01.state.me.play.tapLock, '丸なし・待ちなし');
+    }
     // 代表者ではない p02 が、1か所目を少しずらして押す（データの円の 1.3 倍の位置）
     r = await tap('p02', s1.x + s1.r * 1.3, s1.y);
     assert.ok(r.ok, r.error);
@@ -279,7 +330,8 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(mine && mine.spots.length === 10 && mine.teams.some((t) => t.tid === 'tA' && t.marks.length === 4 && t.hits.length === 3), '会場画面に答えとチームの丸');
     scr.close();
     await act('do', { id: 'result' });
-    console.log('✓ 間違い探し（チーム全員が丸を付けて全員に共有・同時に押しても消えない・丸の上で消す・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
+    await setCool(15); // 元に戻す（このあとのリハーサルのダミーも待ち時間ありで丸を付ける）
+    console.log('✓ 間違い探し（丸を付けたらチーム全員15秒待ち・消すのはいつでも・別チームは関係なし・チーム全員が丸を付けて全員に共有・同時に押しても消えない・丸の上で消す・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
   }
 
   // ---------- 子供は個人戦に出ない ----------
@@ -432,6 +484,9 @@ const waitFor = async (fn, label, ms = 4000) => {
     for (const [sid, sub] of Object.entries(gs.submitted)) if (sid === 'tA' && sub.by) bys.push(sub.by);
     assert.ok(bys.length && bys.every((b) => b === 'p01'), `${g.title}：東京一家の回答は代表者だけ（${bys.join(',')}）`);
   }
+  // 間違い探し：丸を付けたら待ち時間（15秒・60倍速で0.25秒）があっても、ダミーは待ってから次の丸を付ける
+  const toyMarks = Object.values(liveFile.games.g_toy.answers).flatMap((byQ) => Object.values(byQ).map((a) => (a.value || []).length));
+  assert.ok(Math.max(0, ...toyMarks) >= 2, '待ち時間のあとも丸を付けられる：' + toyMarks.join(','));
   // 子供のポイント＝チーム戦でチームが得たポイント
   for (const kid of kids) {
     const es = ledger.filter((e) => e.target === kid);

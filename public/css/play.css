@@ -96,6 +96,13 @@ body.play { min-height: 100vh; min-height: 100dvh; background: radial-gradient(e
 .tap-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; margin-top: 4px; color: var(--muted); }
 .tap-legend .who { display: inline-flex; align-items: center; gap: 4px; }
 .tap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+/* 間違い探しの待ち時間（丸を1つ付けたら、チーム全員が少し待つ） */
+.tap-lock { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; font-weight: 900; text-align: center; }
+.tap-lock small { font-size: 11px; font-weight: 700; opacity: .85; }
+.tap-lock.on { background: rgba(242,197,92,.16); border: 2px solid #f2c55c; color: #f2c55c; font-size: 16px; }
+.tap-lock.on b { font-size: 26px; font-family: var(--mono); margin: 0 2px; }
+.tap-lock.ready { background: rgba(61,220,132,.12); border: 2px solid var(--ok); color: var(--ok); font-size: 14px; }
+.tap-wrap.cool img { filter: grayscale(.7) brightness(.55); transition: filter .2s; }
 .tap-info { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-weight: 800; }
 
 /* sheet */
