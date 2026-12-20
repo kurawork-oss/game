@@ -116,7 +116,6 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 .passport::after { content: 'LIVANT'; position: absolute; right: -10px; bottom: -14px; font-size: 64px; font-weight: 900; letter-spacing: .2em; color: rgba(242,197,92,.12); }
 .passport .row { display: flex; gap: 16px; align-items: center; }
 .passport .avatar { width: 92px; height: 92px; font-size: 48px; border-radius: 14px; }
-.passport .avatar.initial { font-size: 28px; }
 .passport .nm { font-size: 26px; font-weight: 900; }
 .passport .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.7; }
 .stamps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }

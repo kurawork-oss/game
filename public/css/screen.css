@@ -71,8 +71,8 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .lobby-count b { font-size: 64px; color: #fff; }
 .lobby-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
 .lobby-team { padding: 20px; }
-.lobby-team h3 { margin: 0 0 14px; font-size: 30px; display: flex; align-items: center; gap: 12px; }
-.lobby-team h3 small { font-family: var(--mono); font-size: 18px; color: var(--muted); letter-spacing: .2em; }
+.lobby-team h3 { margin: 0 0 14px; font-size: 30px; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.lobby-team h3 small { font-family: var(--mono); font-size: 18px; color: var(--muted); letter-spacing: .1em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-chip { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: 12px; font-size: 26px; font-weight: 700; opacity: .28; filter: grayscale(1); transition: all .5s; }
 .agent-chip.joined { opacity: 1; filter: none; background: rgba(255,255,255,.05); }
 .agent-chip .avatar { font-size: 22px; }
@@ -148,7 +148,7 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .vs-unit { font-family: var(--mono); font-size: 36px; letter-spacing: .4em; color: var(--team); font-weight: 900; }
 .vs-name { font-size: 64px; font-weight: 900; }
 .vs-members { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 520px; }
-.vs-member { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 22px; font-weight: 700; width: 110px; }
+.vs-member { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 22px; font-weight: 700; min-width: 110px; white-space: nowrap; }
 .vs-member .avatar { font-size: 36px; }
 .vs-x { align-self: center; font-size: 110px; font-weight: 900; font-style: italic; color: var(--gold); text-shadow: 0 0 30px rgba(242,197,92,.8); width: 120px; text-align: center; animation: pop .6s .5s both; }
 
@@ -317,7 +317,6 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .podium { display: flex; align-items: flex-end; justify-content: center; gap: 30px; }
 .pod { width: 380px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; animation: fadeUp .8s both; }
 .pod .avatar { width: 170px; height: 170px; font-size: 80px; border-width: 6px; }
-.pod .avatar.initial { font-size: 54px; }
 .pod .nm { font-size: 40px; font-weight: 900; }
 .pod .block { width: 100%; border-radius: 16px 16px 0 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 16px; font-family: var(--mono); font-weight: 900; font-size: 72px; color: #0a1322; }
 .pod.p1 .block { height: 300px; background: linear-gradient(180deg, #ffe48a, #c9a45c); }
