@@ -17,7 +17,10 @@
   };
   Z.fmtNum = (n) => Number(n || 0).toLocaleString('ja-JP');
   // 1 COIN = 100万 などの WANTED 表示（億・万）
-  Z.fmtBounty = (coins, rate = 1000000, unit = '円') => {
+  // 換算レートが 1 のときは「ポイントそのまま」（例：236 COIN）
+  Z.bountyIsCoins = (rate) => Number(rate) === 1;
+  Z.fmtBounty = (coins, rate = 1, unit = 'COIN') => {
+    if (Z.bountyIsCoins(rate)) return `${Z.fmtNum(Math.round(Number(coins || 0)))} ${unit || 'COIN'}`;
     const v = Math.round(Number(coins || 0) * Number(rate || 0));
     if (!v) return '0' + unit;
     const oku = Math.floor(v / 1e8);

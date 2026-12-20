@@ -292,10 +292,12 @@ const waitFor = async (fn, label, ms = 4000) => {
   // チームスコア（平均）
   const sc = admin.state.admin.scores;
   const tB = sc.teams.find((t) => t.tid === 'tB');
-  const tBmembers = ['p07', 'p08', 'p09', 'p10'];
-  const avg = tBmembers.reduce((s, pid) => s + coins(pid), 0) / 4;
+  // 子供（p10）はチームの平均に入れない（大人の平均）
+  const tBmembers = ['p07', 'p08', 'p09'];
+  const avg = tBmembers.reduce((s, pid) => s + coins(pid), 0) / 3;
   assert.strictEqual(tB.score, Math.round(avg * 10) / 10);
-  console.log('✓ チーム順位＝メンバー平均');
+  assert.strictEqual(tB.members, 3);
+  console.log('✓ チーム順位＝大人メンバーの平均');
 
   // ランキング段階公開
   const rIdx = C.scenes.findIndex((s) => s.type === 'ranking' && s.stepReveal);

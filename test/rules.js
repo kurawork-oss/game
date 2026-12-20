@@ -1,0 +1,434 @@
+'use strict';
+// 本番ルールとリハーサルのテスト：
+//  ・保存済みデータ（以前の初期値）が本番ルールに1回だけ更新される
+//  ・チーム戦は回答代表者のスマホだけ操作できる（代表者なしのチームは全員）
+//  ・子供は個人戦に出ない（チーム戦のポイントだけ入る・チームの平均にも入らない）
+//  ・名簿ファイルの「代表者」
+//  ・リハーサル（60倍速・ダミー参加者）：本番スタート → 最終ランキングの前で止まる → はじめる → エンディング
+//    5つのミッションの勝敗とポイント配布に抜けがないこと、リハーサル終了で元に戻ること
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+const { io } = require('socket.io-client');
+const { seedContent } = require('../lib/seed');
+
+const PORT = 4000 + Math.floor(Math.random() * 90);
+const URL = `http://127.0.0.1:${PORT}`;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-rules-'));
+const PW = 'testpw';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let server;
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+      env: { ...process.env, PORT: String(PORT), DATA_DIR: TMP, MEDIA_DIR: path.join(TMP, 'media'), ADMIN_PASSWORD: PW },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    server.stdout.on('data', (d) => { out += d; if (out.includes('運営パスワード')) resolve(); });
+    server.stderr.on('data', (d) => process.stderr.write(d));
+    server.on('exit', (c) => { if (c) reject(new Error('server exited ' + c)); });
+  });
+}
+const stopServer = () => new Promise((r) => { server.once('exit', r); server.kill('SIGTERM'); });
+
+function client(auth) {
+  const s = io(URL, { auth, transports: ['websocket'], forceNew: true });
+  s.state = {};
+  s.on('view', (v) => { s.state.view = v; });
+  s.on('me', (m) => { s.state.me = m; });
+  s.on('admin', (a) => { s.state.admin = a; });
+  s.on('content', (c) => { s.state.content = c.content; });
+  s.call = (ev, payload) => new Promise((res) => s.emit(ev, payload, (r) => setTimeout(() => res(r || {}), 90)));
+  return s;
+}
+const waitFor = async (fn, label, ms = 4000) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { try { const v = fn(); if (v) return v; } catch (e) { /* retry */ } await sleep(30); }
+  throw new Error('timeout: ' + label);
+};
+
+(async () => {
+  // ---------- 以前の初期値で保存されたデータ（本番サーバーにすでにあるデータ）を用意 ----------
+  const legacy = seedContent();
+  Object.assign(legacy.meta, { wantedRate: 1000000, wantedUnit: '円', teamSubmit: 'any', includeChildrenInTeam: true });
+  delete legacy.meta.childrenIndividual;
+  for (const s of legacy.scenes) { delete s.manualStart; delete s.revealOrder; }
+  const legacyToy = legacy.games.find((g) => g.id === 'g_toy');
+  delete legacyToy.teamDraft; delete legacyToy.tapTolerance;
+  legacyToy.rules[2] = '右の絵だけをタップ。チーム全員のマークが共有される';
+  legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
+  fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
+  // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
+  fs.mkdirSync(path.join(TMP, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(TMP, 'media', 'vol6.mp4'), Buffer.alloc(2048));
+
+  await startServer();
+  const admin = client({ role: 'admin', password: PW });
+  const nextPush = (s, ev, ms = 400) => new Promise((res) => { const t = setTimeout(res, ms); s.once(ev, () => { clearTimeout(t); setTimeout(res, 5); }); });
+  const act = async (type, p = {}) => {
+    const pushed = nextPush(admin, 'admin');
+    const r = await admin.call('admin:action', { type, ...p });
+    assert.ok(r.ok, `${type}: ${r.error}`);
+    await pushed; await sleep(60);
+    return r;
+  };
+  await waitFor(() => admin.state.content && admin.state.admin, 'admin connect');
+  const C = () => admin.state.content;
+  const A = () => admin.state.admin;
+
+  // ---------- 保存済みデータの更新 ----------
+  {
+    const m = C().meta;
+    assert.strictEqual(m.wantedRate, 1);
+    assert.strictEqual(m.wantedUnit, 'COIN');
+    assert.strictEqual(m.teamSubmit, 'leader');
+    assert.strictEqual(m.includeChildrenInTeam, false);
+    assert.strictEqual(m.childrenIndividual, false);
+    const s17 = C().scenes.find((s) => s.id === 's17');
+    const s18 = C().scenes.find((s) => s.id === 's18');
+    assert.strictEqual(s17.manualStart, true, '最終ランキングの前で止まる');
+    assert.strictEqual(s17.revealOrder, 'top');
+    assert.strictEqual(s18.revealOrder, 'top');
+    assert.ok(C().upgradesApplied.includes('2026-12-20-rules-60min'));
+    const toy = C().games.find((g) => g.id === 'g_toy');
+    assert.strictEqual(toy.teamDraft, 'all', '間違い探しはチーム全員が丸を付けられる');
+    assert.strictEqual(toy.tapTolerance, 1.6);
+    assert.ok(/みんなが丸を付けられ/.test(toy.rules[2]), toy.rules[2]);
+    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止）');
+  }
+
+  await act('autoPilot', { on: false });
+  const sceneIdx = (gid) => C().scenes.findIndex((s) => s.gameId === gid);
+  const G = (id) => C().games.find((g) => g.id === id);
+  const coins = (pid) => A().scores.individual.concat(A().scores.junior).find((r) => r.pid === pid)?.coins || 0;
+  const person = (pid) => C().participants.find((p) => p.id === pid);
+
+  // 参加者ログイン（p01・p02＝東京一家の大人、p05＝東京一家の子供、p07＝福岡BOYZの大人）
+  const P = {};
+  for (const pid of ['p01', 'p02', 'p05', 'p07']) {
+    const s = client({ role: 'player' });
+    await waitFor(() => s.connected, 'player connect');
+    const r = await s.call('player:claim', { pid });
+    assert.ok(r.ok && r.token, 'claim ' + pid);
+    P[pid] = s;
+  }
+  await waitFor(() => P.p07.state.me, 'me arrives');
+
+  // ---------- チーム戦：回答代表者のスマホだけ ----------
+  await act('setLeader', { teamId: 'tA', pid: 'p01' });
+  assert.strictEqual(C().teams.find((t) => t.id === 'tA').leaderId, 'p01');
+  const bad = await admin.call('admin:action', { type: 'setLeader', teamId: 'tA', pid: 'p07' });
+  assert.ok(!bad.ok, '別のチームの人は代表者にできない');
+  await act('goto', { index: sceneIdx('g_gesture') });
+  await act('next'); // Q1
+  const gq = G('g_gesture').questions[0];
+  await waitFor(() => P.p02.state.me.play && P.p02.state.me.play.qId === gq.id, 'gesture q');
+  assert.deepStrictEqual(P.p02.state.me.play.watchOnly, { leaderName: person('p01').name }, '代表者以外は見るだけ');
+  assert.ok(!P.p01.state.me.play.watchOnly, '代表者は操作できる');
+  assert.ok(P.p05.state.me.play.kidCard && P.p05.state.me.play.watchOnly, '子供は演者カード（回答はしない）');
+  assert.ok(!P.p07.state.me.play.watchOnly, '代表者のいないチームは全員操作できる');
+  let r = await P.p02.call('player:draft', { gameId: 'g_gesture', qId: gq.id, value: gq.answer });
+  assert.ok(!r.ok && /代表/.test(r.error), '代表者以外は選べない');
+  r = await P.p02.call('player:answer', { gameId: 'g_gesture', qId: gq.id, value: gq.answer });
+  assert.ok(!r.ok, '代表者以外は確定できない');
+  r = await P.p05.call('player:answer', { gameId: 'g_gesture', qId: gq.id, value: gq.answer });
+  assert.ok(!r.ok, '子供も確定できない');
+  r = await P.p01.call('player:draft', { gameId: 'g_gesture', qId: gq.id, value: gq.answer });
+  assert.ok(r.ok, r.error);
+  await waitFor(() => P.p02.state.me.play.draft && P.p02.state.me.play.draft.value === gq.answer, '代表者の選択がチームに見える');
+  r = await P.p01.call('player:answer', { gameId: 'g_gesture', qId: gq.id, value: gq.answer });
+  assert.ok(r.ok, r.error);
+  r = await P.p07.call('player:answer', { gameId: 'g_gesture', qId: gq.id, value: (gq.answer + 1) % 10 });
+  assert.ok(r.ok, r.error);
+  const tA = C().participants.filter((p) => p.teamId === 'tA' && p.competing !== false).map((p) => p.id);
+  const before = Object.fromEntries(tA.map((pid) => [pid, coins(pid)]));
+  await act('next'); // close
+  await act('next'); // reveal
+  for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 50, `チームの全員（子供も）に +50：${pid}`);
+  // 代表者のスマホが使えない → その場で代表者を変える
+  await act('setLeader', { teamId: 'tA', pid: 'p02' });
+  await waitFor(() => !P.p02.state.me.play.watchOnly && P.p01.state.me.play.watchOnly, '代表者の切り替え');
+  await act('setLeader', { teamId: 'tA', pid: 'p01' });
+  await act('do', { id: 'result' });
+  console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・その場で代表者を変更）');
+
+  // ---------- 間違い探し：丸はチーム全員で付けて全員に共有・提出は代表者・指のずれも当たり ----------
+  {
+    await act('goto', { index: sceneIdx('g_toy') });
+    await act('next'); // スタート（3秒のカウントダウン）
+    await sleep(3100);
+    const toy = G('g_toy');
+    const pq = await waitFor(() => P.p02.state.me.play && P.p02.state.me.play.questions && P.p02.state.me.play.questions[0], 'toy question');
+    assert.ok(!P.p02.state.me.play.watchOnly, '代表者以外も丸を付けられる');
+    assert.strictEqual(P.p02.state.me.play.canSubmit, false, '提出は代表者だけ');
+    assert.strictEqual(P.p01.state.me.play.canSubmit, true);
+    assert.ok(!pq.spots || !pq.spots.length, '答えの位置はスマホに送らない');
+    const q = toy.questions.find((x) => x.id === pq.id);
+    const [s1, s2, s3] = q.spots;
+    const tap = (who, x, y, qid = q.id) => P[who].call('player:tap', { gameId: 'g_toy', qId: qid, x, y });
+    const marks = (who, qid = q.id) => ((P[who].state.me.play.drafts || {})[qid] || {}).value || [];
+    // 代表者ではない p02 が、1か所目を少しずらして押す（データの円の 1.3 倍の位置）
+    r = await tap('p02', s1.x + s1.r * 1.3, s1.y);
+    assert.ok(r.ok, r.error);
+    await waitFor(() => marks('p01').some((t) => t.by === 'p02'), '代表者のスマホにすぐ出る');
+    await waitFor(() => marks('p05').some((t) => t.by === 'p02'), '子供のスマホにも出る');
+    // 代表者が2か所目、子供が3か所目
+    r = await tap('p01', s2.x, s2.y); assert.ok(r.ok, r.error);
+    r = await tap('p05', s3.x, s3.y); assert.ok(r.ok, r.error);
+    // 同じ丸をもう一度押すと消える → もう一度付ける
+    r = await tap('p01', s2.x + 0.5, s2.y); assert.ok(r.ok && r.removed, '同じ丸をタップすると消える');
+    await waitFor(() => marks('p02').length === 2, '消えたのも共有');
+    r = await tap('p01', s2.x, s2.y); assert.ok(r.ok && !r.removed);
+    // 違いのない所（どの違いからも遠い所）
+    const far = [];
+    for (let x = 3; x < 100 && far.length < 12; x += 6) for (let y = 3; y < 100 && far.length < 12; y += 9) {
+      if (q.spots.every((sp) => Math.hypot(sp.x - x, (sp.y - y) * q.aspect) > sp.r * 2.5)) far.push([x, y]);
+    }
+    r = await tap('p02', far[0][0], far[0][1]); assert.ok(r.ok, r.error);
+    await waitFor(() => marks('p01').length === 4, '4つの丸が共有');
+    // 別のチームには見えない
+    const otherQ = P.p07.state.me.play.questions[0].id;
+    assert.ok(!marks('p07', otherQ).some((t) => ['p01', 'p02', 'p05'].includes(t.by)), '別のチームには見えない');
+    // 丸は最大10個（代表者のいないチーム p07）
+    for (let i = 0; i < 10; i++) { r = await tap('p07', far[i][0], far[i][1], otherQ); assert.ok(r.ok, r.error); }
+    r = await tap('p07', far[10][0], far[10][1], otherQ);
+    assert.ok(!r.ok && /最大 10/.test(r.error), '11個目は付けられない');
+    // 提出は代表者だけ
+    r = await P.p02.call('player:submitSheet', { gameId: 'g_toy' });
+    assert.ok(!r.ok && /代表/.test(r.error), '代表者以外は提出できない');
+    r = await P.p01.call('player:submitSheet', { gameId: 'g_toy' });
+    assert.ok(r.ok, r.error);
+    r = await tap('p02', s3.x, s3.y);
+    assert.ok(!r.ok, '提出後は丸を変えられない');
+    const before = Object.fromEntries(tA.map((pid) => [pid, coins(pid)]));
+    await act('next'); // 締切（p07 のチームは自動提出）
+    await act('next'); // 答え
+    for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 30, `3か所正解 → チーム全員に +30：${pid}`);
+    const res = P.p02.state.me.play.results[q.id];
+    assert.ok(res && res.score === 30 && res.hits && res.hits.length === 3, '代表者以外のスマホにも結果：' + JSON.stringify(res));
+    // 会場画面：事業部ごとの答え（正解の位置とチームの丸）
+    const scr = client({ role: 'screen' });
+    const sol = await waitFor(() => scr.state.view && scr.state.view.game && scr.state.view.game.solutions, 'screen solutions');
+    const mine = sol.find((x) => x.id === q.id);
+    assert.ok(mine && mine.spots.length === 10 && mine.teams.some((t) => t.tid === 'tA' && t.marks.length === 4 && t.hits.length === 3), '会場画面に答えとチームの丸');
+    scr.close();
+    await act('do', { id: 'result' });
+    console.log('✓ 間違い探し（チーム全員が丸を付けて全員に共有・同じ丸で消える・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
+  }
+
+  // ---------- 子供は個人戦に出ない ----------
+  await act('goto', { index: sceneIdx('g_kart') });
+  await act('next');
+  await sleep(3100);
+  await waitFor(() => P.p05.state.me.play && P.p05.state.me.play.sitOut, 'kid sits out');
+  assert.ok(!P.p05.state.me.play.rush, '子供には問題が出ない');
+  const kq = G('g_kart').questions.find((q) => q.division === 'CR');
+  r = await P.p05.call('player:rush', { gameId: 'g_kart', qId: kq.id, value: kq.answer });
+  assert.ok(!r.ok && /大人の個人戦/.test(r.error), '子供は回答できない');
+  await waitFor(() => P.p01.state.me.play.rush && P.p01.state.me.play.rush.question, 'adult rush');
+  assert.ok(!P.p01.state.me.play.sitOut);
+  assert.ok(!P.p01.state.view.game.race.some((x) => x.pid === 'p05'), 'レースに子供は並ばない');
+  assert.strictEqual(P.p01.state.view.game.progress === undefined || P.p01.state.view.game.progress.total !== undefined, true);
+  await act('next'); // close
+  await act('next'); // result
+  await act('goto', { index: sceneIdx('g_monster') });
+  await act('next'); // memory
+  await act('next'); // Q1
+  const mq = await waitFor(() => P.p05.state.view.game.question, 'monster q');
+  r = await P.p05.call('player:answer', { gameId: 'g_monster', qId: mq.id, value: 0 });
+  assert.ok(!r.ok && /大人の個人戦/.test(r.error), '記憶ゲームも子供は回答できない');
+  assert.ok(P.p05.state.me.play.sitOut);
+  const kidLedger = A().live.ledger.filter((e) => !e.undone && e.target === 'p05');
+  assert.ok(kidLedger.length && kidLedger.every((e) => /（チーム）$/.test(e.reason)), '子供のポイントはチーム戦の分だけ');
+  const tAScore = A().scores.teams.find((t) => t.tid === 'tA');
+  const adults = C().participants.filter((p) => p.teamId === 'tA' && p.competing !== false && p.role !== 'child');
+  assert.strictEqual(tAScore.members, adults.length, 'チームの平均は大人だけ');
+  console.log('✓ 子供は個人戦に出ない（回答不可・レースに並ばない）・ポイントはチーム戦の分だけ・チーム平均は大人だけ');
+
+  // ---------- リハーサル（60倍速・ダミー参加者） ----------
+  for (const s of Object.values(P)) s.close();
+  await sleep(200);
+  const realLogins = Object.keys(A().live.logins).sort();
+  await act('rehearsal', { on: true, speed: 60, bots: true });
+  assert.deepStrictEqual(A().live.rehearsal && [A().live.rehearsal.on, A().live.rehearsal.speed, A().live.rehearsal.bots], [true, 60, true]);
+  assert.strictEqual(A().live.autoPilot, true, 'リハーサルは自動進行');
+  assert.strictEqual(A().live.sceneIndex, 0);
+  assert.strictEqual(A().live.ledger.length, 0, 'ポイントはリセット');
+  assert.deepStrictEqual(Object.keys(A().live.logins).filter((pid) => realLogins.includes(pid)).sort(), realLogins, 'スマホのログインはそのまま');
+  const view = client({ role: 'screen' });
+  await waitFor(() => view.state.view && view.state.view.rehearsal && view.state.view.rehearsal.speed === 60, '会場画面にリハーサル表示');
+  const competing = C().participants.filter((p) => p.competing !== false).map((p) => p.id);
+  await waitFor(() => competing.every((pid) => A().live.logins[pid]), 'ダミー参加者がログイン', 5000);
+  assert.strictEqual(A().live.auto.wait, 'manual', 'ロビーは「本番スタート」待ち');
+  assert.ok(A().nextAction.start && /本番スタート/.test(A().nextAction.label));
+  const t0 = Date.now();
+  await act('next'); // 本番スタート
+  const s17 = C().scenes.findIndex((s) => s.id === 's17');
+  await waitFor(() => A().live.sceneIndex === s17 - 1 && A().live.auto && A().live.auto.wait === 'manual', '最終ランキングの前で止まる', 240000);
+  const blockSec = (Date.now() - t0) / 1000;
+  assert.ok(A().nextAction.start && /はじめる/.test(A().nextAction.label));
+  // 動画の予備タイマー（長さ＋20秒）が過ぎても進まない
+  await sleep(4000);
+  assert.strictEqual(A().live.video.file, 'vol6.mp4');
+  assert.strictEqual(A().live.sceneIndex, s17 - 1, '止まったまま（自動では最終ランキングに進まない）');
+  // 5つのミッションすべてで勝敗が決まり、ポイントが入っている
+  const st = A().live.gamesStatus;
+  const ledger = A().live.ledger.filter((e) => !e.undone);
+  const kids = C().participants.filter((p) => p.role === 'child' && p.competing !== false).map((p) => p.id);
+  const babies = C().participants.filter((p) => p.competing === false).map((p) => p.id);
+  for (const g of C().games) {
+    assert.ok(st[g.id] && st[g.id].finishedAt, `${g.title}：結果発表まで進んだ`);
+    const es = ledger.filter((e) => e.gameId === g.id);
+    assert.ok(es.length > 0, `${g.title}：ポイントが入った`);
+    if (g.scope === 'individual') assert.ok(!es.some((e) => kids.includes(e.target)), `${g.title}：子供には入らない`);
+    assert.ok(!es.some((e) => babies.includes(e.target)), `${g.title}：競技対象外（乳児）には入らない`);
+  }
+  // チーム戦の答えは代表者（tA は p01）だけ
+  const liveFile = JSON.parse(fs.readFileSync(path.join(TMP, 'live.json'), 'utf8'));
+  for (const g of C().games.filter((x) => x.scope === 'team')) {
+    const gs = liveFile.games[g.id];
+    const bys = [];
+    for (const byQ of Object.values(gs.answers)) for (const [sid, a] of Object.entries(byQ)) if (sid === 'tA') bys.push(a.by);
+    for (const [sid, sub] of Object.entries(gs.submitted)) if (sid === 'tA' && sub.by) bys.push(sub.by);
+    assert.ok(bys.length && bys.every((b) => b === 'p01'), `${g.title}：東京一家の回答は代表者だけ（${bys.join(',')}）`);
+  }
+  // 子供のポイント＝チーム戦でチームが得たポイント
+  for (const kid of kids) {
+    const es = ledger.filter((e) => e.target === kid);
+    assert.ok(es.every((e) => C().games.find((g) => g.id === e.gameId).scope === 'team'), '子供はチーム戦のポイントだけ');
+  }
+  console.log(`✓ リハーサル 60倍速：本番スタート → 5ミッション（勝敗・ポイント配布）→ 最終ランキングの前で停止（${blockSec.toFixed(0)}秒）`);
+
+  // はじめる → 最終ランキング（1位から公開）→ 部隊ランキング → 表彰 → エンディング
+  await act('next');
+  assert.strictEqual(A().live.sceneIndex, s17);
+  await waitFor(() => A().live.rankReveal > 0, 'ランキングを自動で公開', 10000);
+  const last = C().scenes.length - 1;
+  await waitFor(() => A().live.sceneIndex === last, 'エンディングまで', 60000);
+  for (const id of ['s17', 's18', 's19', 's20']) assert.ok(A().live.sceneLog[id], id + ' を通った');
+  assert.strictEqual(A().nextAction, null, '最後の場面');
+  console.log('✓ 「はじめる」→ 最終ランキング・部隊ランキング・表彰・エンディングまで自動');
+
+  // リハーサル終了：元に戻る
+  await act('rehearsal', { on: false });
+  assert.strictEqual(A().live.rehearsal || null, null);
+  assert.strictEqual(A().live.sceneIndex, 0);
+  assert.strictEqual(A().live.ledger.length, 0);
+  assert.deepStrictEqual(Object.keys(A().live.logins).sort(), realLogins, 'ダミー参加者のログインは消え、本物のスマホのログインは残る');
+  await waitFor(() => view.state.view && !view.state.view.rehearsal, '会場画面のリハーサル表示が消える');
+  // 本番は等倍（タイマーが早送りにならない）
+  await act('goto', { index: sceneIdx('g_kart') });
+  await act('next');
+  const tm = A().live.timer;
+  assert.ok(tm && Math.abs(tm.duration - Number(G('g_kart').timeLimit || tm.duration)) < 0.01 && tm.duration >= 60, '本番のタイマーは等倍：' + (tm && tm.duration));
+  await act('goto', { index: 0 });
+  console.log('✓ リハーサル終了で本番の準備（ロビー・ポイント0・ダミーのログイン消去・等倍）に戻る');
+
+  // ---------- 名簿ファイルの「代表者」 ----------
+  {
+    const H2 = { 'x-admin-password': PW, 'Content-Type': 'application/json' };
+    const pack = { participants: [
+      { team: 'チームα', name: '一郎', role: 'adult' },
+      { team: 'チームα', name: '二郎', role: 'adult', leader: true },
+      { team: 'チームα', name: 'さくら', role: 'child' },
+      { team: 'チームβ', name: '三郎', role: 'adult' },
+    ] };
+    const rp = await fetch(`${URL}/api/import/roster-pack`, { method: 'POST', headers: H2, body: JSON.stringify(pack) }).then((x) => x.json());
+    assert.ok(rp.ok && rp.count === 4, JSON.stringify(rp));
+    await waitFor(() => C().participants.length === 4, 'roster');
+    const ta = C().teams.find((t) => t.name === 'チームα');
+    const tb = C().teams.find((t) => t.name === 'チームβ');
+    assert.strictEqual(ta.leaderId, C().participants.find((p) => p.name === '二郎').id, '名簿の代表者');
+    assert.strictEqual(tb.leaderId, '', '代表者なしのチーム');
+    // 代表者の印がない名簿を読み直しても、同じ人がいれば代表者はそのまま
+    pack.participants[1].leader = false;
+    await fetch(`${URL}/api/import/roster-pack`, { method: 'POST', headers: H2, body: JSON.stringify(pack) });
+    await sleep(200);
+    assert.strictEqual(C().teams.find((t) => t.name === 'チームα').leaderId, ta.leaderId, '読み直しても代表者はそのまま');
+    // 貼り付けの名簿で「代表」
+    r = await admin.call('admin:action', { type: 'importRoster', text: 'チームα\t一郎\t大人・代表\t\nチームα\t二郎\t大人\t', layout: 'rows', mode: 'replace' });
+    assert.ok(r.ok, r.error);
+    await waitFor(() => C().participants.length === 2, 'pasted');
+    assert.strictEqual(C().teams.find((t) => t.name === 'チームα').leaderId, C().participants.find((p) => p.name === '一郎').id, '貼り付けの「代表」');
+    console.log('✓ 名簿ファイル・貼り付けの「代表者」（読み直しても引き継ぐ）');
+  }
+
+  // ---------- 本番データ一式（.zip）：名簿ファイル（写真つき）・BGM・画像をまとめて読み込む ----------
+  {
+    const zlib = require('zlib');
+    // テスト用の zip を作る（UTF-8 の印あり・なし（Shift_JIS）・Mac の濁点分解・deflate・無圧縮・__MACOSX）
+    const makeZip = (items) => {
+      const locals = []; const centrals = []; let off = 0;
+      for (const it of items) {
+        const raw = Buffer.isBuffer(it.data) ? it.data : Buffer.from(it.data);
+        const comp = it.deflate ? zlib.deflateRawSync(raw) : raw;
+        const nameBuf = it.sjis ? it.sjis : Buffer.from(it.name, 'utf8');
+        const flags = it.sjis || it.noFlag ? 0 : 0x800;
+        const crc = zlib.crc32 ? zlib.crc32(raw) : 0;
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(flags, 6); lh.writeUInt16LE(it.deflate ? 8 : 0, 8);
+        lh.writeUInt32LE(crc >>> 0, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nameBuf.length, 26);
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(flags, 8); ch.writeUInt16LE(it.deflate ? 8 : 0, 10);
+        ch.writeUInt32LE(crc >>> 0, 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nameBuf.length, 28); ch.writeUInt32LE(off, 42);
+        locals.push(lh, nameBuf, comp); centrals.push(ch, nameBuf);
+        off += 30 + nameBuf.length + comp.length;
+      }
+      const cd = Buffer.concat(centrals);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(items.length, 8); end.writeUInt16LE(items.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+      return Buffer.concat([...locals, cd, end]);
+    };
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const roster = { participants: [
+      { team: '東京一家', name: '前田社長', role: 'adult', photo: 'data:image/png;base64,' + png.toString('base64') },
+      { team: '東京一家', name: '仲本', role: 'adult', leader: true, photo: 'しゃしん.png' },
+      { team: '東京一家', name: 'あいと', role: 'child' },
+      { team: '福岡BOYZ', name: '太田', role: 'adult', leader: true },
+    ] };
+    const zip = makeZip([
+      { name: 'LIVANT本番データ/LIVANT名簿_写真つき.json', data: JSON.stringify(roster), deflate: true },
+      { name: 'LIVANT本番データ/bgm_test.mp3', data: Buffer.alloc(5000, 7) },
+      { name: 'LIVANT本番データ/bgm_test2.mp3', data: Buffer.alloc(3000, 9), deflate: true, noFlag: true },
+      { name: 'LIVANT本番データ/しゃしん.png'.normalize('NFD'), data: png, noFlag: true }, // Mac（濁点が分かれている）
+      { name: 'x', sjis: Buffer.concat([Buffer.from([0x8e, 0xca, 0x90, 0x5e]), Buffer.from('.png')]), data: png }, // Windows（Shift_JIS）→ 写真.png
+      { name: '__MACOSX/LIVANT本番データ/._bgm_test.mp3', data: 'junk' },
+      { name: 'LIVANT本番データ/よんでね.txt', data: 'memo' },
+    ]);
+    const H3 = { 'x-admin-password': PW, 'Content-Type': 'application/octet-stream' };
+    const up = await fetch(`${URL}/api/upload/chunk?id=ubundle1&name=${encodeURIComponent('LIVANT_本番データ一式.zip')}&offset=0&total=${zip.length}`, { method: 'PUT', headers: H3, body: zip }).then((x) => x.json());
+    assert.ok(up.done && up.bundle, JSON.stringify(up));
+    const b = up.bundle;
+    assert.deepStrictEqual(b.files.map((f) => f.file).sort(), ['bgm_test.mp3', 'bgm_test2.mp3', 'しゃしん.png', '写真.png'].sort(), JSON.stringify(b.files));
+    assert.ok(b.roster && b.roster.count === 4 && b.roster.photos === 2 && b.roster.leaders === 2, JSON.stringify(b.roster));
+    assert.ok(b.skipped.includes('よんでね.txt') && !b.skipped.some((x) => /^\._/.test(x)), JSON.stringify(b.skipped));
+    assert.strictEqual(fs.readFileSync(path.join(TMP, 'media', 'bgm_test2.mp3')).length, 3000);
+    assert.ok(!fs.readdirSync(path.join(TMP, 'media')).some((f) => /\.zip$/.test(f)), 'zip 自体は残さない');
+    await waitFor(() => C().participants.length === 4 && C().participants.some((p) => p.name === '仲本'), 'bundle roster');
+    const naka = C().participants.find((p) => p.name === '仲本');
+    assert.strictEqual(naka.photo, 'しゃしん.png', '名簿の写真をファイル名で指定');
+    assert.ok(/^agent-.+\.png$/.test(C().participants.find((p) => p.name === '前田社長').photo));
+    assert.strictEqual(C().teams.find((t) => t.name === '東京一家').leaderId, naka.id, '代表者');
+    // 壊れた zip はエラー（何も変えない）
+    const badZip = Buffer.from('this is not a zip file at all, really');
+    const bad2 = await fetch(`${URL}/api/upload/chunk?id=ubundle2&name=bad.zip&offset=0&total=${badZip.length}`, { method: 'PUT', headers: H3, body: badZip });
+    assert.strictEqual(bad2.status, 400);
+    assert.ok(/zip/.test((await bad2.json()).error));
+    assert.strictEqual(C().participants.length, 4);
+    console.log('✓ 本番データ一式（.zip）：名簿・写真・代表者・BGM・画像をまとめて読み込み（Mac・Windows の zip・不要なファイルは読み込まない・壊れた zip はエラー）');
+  }
+
+  admin.close(); view.close();
+  await stopServer();
+  fs.rmSync(TMP, { recursive: true, force: true });
+  console.log('\nRULES TESTS PASSED');
+  process.exit(0);
+})().catch(async (e) => {
+  console.error('\nTEST FAILED:', e);
+  try { await stopServer(); } catch (x) { /* noop */ }
+  process.exit(1);
+});

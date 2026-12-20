@@ -361,6 +361,110 @@
       <button class="btn sm" data-live="autoPilot" data-on="0">手動にする</button></div>`;
   }
 
+  // 「本番スタート」「最終ランキングをはじめる」は押し間違いがないように確認する
+  function confirmStart() {
+    const na = A && A.nextAction;
+    if (!na || !na.start) return true;
+    const rh = A.live.rehearsal && A.live.rehearsal.on;
+    if (A.live.sceneIndex === 0) {
+      return confirm(rh ? 'リハーサルを始めます（本番スタートの練習）。よろしいですか？'
+        : '本番をスタートします。\nここから自動で進みます（最終ランキングの前で止まります）。よろしいですか？');
+    }
+    return confirm(`${na.label.replace(/^「|」をはじめる$/g, '')} をはじめます。よろしいですか？\n（ここからエンディングまで自動で進みます）`);
+  }
+
+  // 「本番スタート」などの説明：次に止まるところまでの予定時間
+  function startNote(na) {
+    if (!na || !na.start) return '';
+    const L = A.live;
+    const from = L.sceneIndex + 1;
+    let to = C.scenes.findIndex((x, i) => i > from && x.manualStart);
+    if (to < 0) to = C.scenes.length;
+    const sec = C.scenes.slice(from, to).reduce((t, x) => t + (Number(x.duration) || 0), 0);
+    const stop = C.scenes[to];
+    const ap = (L.autoPilot ? '' : '<br><b style="color:var(--danger)">⚠ いまは手動進行です。下の「自動進行にする」で自動に</b>')
+      + (L.rehearsal && L.rehearsal.on ? '<br><b style="color:var(--danger)">⚠ いまはリハーサル中です。本番の前に「リハーサル終了」を押してください</b>' : '');
+    return `<div class="start-note">押すと <b>${esc(C.scenes[from] ? C.scenes[from].title : '')}</b> から自動で進みます（予定 約${Math.round(sec / 60)}分）。
+      ${stop ? `<b>「${esc(stop.title)}」の前で止まる</b>ので、そこからは運営がスタートします。` : '最後まで自動で進みます。'}${ap}</div>`;
+  }
+
+  // リハーサル：早送り・ダミー参加者で本番の流れを通しで確認する（始める・終えるときに進行と COIN はリセット）
+  function rehearsalHTML() {
+    const r = A.live.rehearsal;
+    if (r && r.on) {
+      return `<div class="rehearsal on"><span class="rh-tag">🎬 リハーサル中</span><span class="rh-msg">${r.speed > 1 ? `<b>${r.speed}倍速</b>` : '等倍'} ・ ダミー参加者 ${r.bots ? 'ON（ログインしていない人の代わりに自動で回答）' : 'OFF'}<br>
+        <span class="muted">会場画面・スマホにも「リハーサル中」と出ます。終わったら右のボタンで本番の準備（ロビー）に戻します。</span></span>
+        <button class="btn red" data-live="rehearsalEnd">リハーサル終了</button></div>`;
+    }
+    if (A.live.sceneIndex !== 0 || A.live.eventStartedAt) return '';
+    return `<div class="rehearsal"><span class="rh-tag">🎬 リハーサル</span>
+      <span class="rh-msg">本番前に、最初から最後まで通しで確認できます。<br><span class="muted">始めるとき・終えるときに進行・回答・COIN はリセット（ログインとアバターはそのまま）</span></span>
+      <select id="rh-speed"><option value="1">等倍（本番と同じ時間）</option><option value="10" selected>10倍速（約6分）</option><option value="20">20倍速（約3分）</option><option value="60">60倍速（約1分）</option></select>
+      <label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="rh-bots" checked> ダミー参加者</label>
+      <button class="btn blue" data-live="rehearsalStart">リハーサル開始</button></div>`;
+  }
+
+  // 本番前のチェック（ロビーで「本番スタート」の前だけ表示）：名簿・写真・代表者・ファイル・スマホ
+  function preflightHTML() {
+    const L = A.live;
+    const sc = C.scenes[L.sceneIndex];
+    if (!sc || sc.type !== 'lobby' || L.eventStartedAt) return '';
+    const have = new Set(MEDIA.map((m) => m.file));
+    const people = C.participants;
+    const competing = people.filter((p) => p.competing !== false);
+    const sample = people.some((p) => /^(エージェント|ジュニア|ベビー)[A-Z]\d+$/.test(p.name));
+    const adults = people.filter((p) => p.role !== 'child');
+    const photos = people.filter((p) => p.photo && have.has(p.photo)).length;
+    const teams = C.teams.filter((t) => people.some((p) => p.teamId === t.id));
+    const leaders = teams.filter((t) => t.leaderId && people.some((p) => p.id === t.leaderId && p.teamId === t.id)).length;
+    const needLeader = C.meta.teamSubmit === 'leader' && C.games.some((g) => g.scope === 'team');
+    const miss = [...new Map(requiredFiles().filter((r) => !have.has(r.file)).map((r) => [r.file, r])).values()];
+    const logins = L.logins || {};
+    const joined = competing.filter((p) => logins[p.id] && !logins[p.id].bot).length;
+    const go = (t, label) => `<button class="btn xs" data-gotab="${t}">${label}</button>`;
+    const rows = [
+      [!sample && people.length > 0, '名簿', sample ? 'まだサンプルの名簿（エージェントA1…）のままです。下の「本番データ一式」か、参加者タブの「名簿ファイル」を読み込んでください' : `${people.length}人・${teams.length}チーム`, go('people', '参加者を見る')],
+      [photos >= adults.length, '写真', `${photos}人分（大人 ${adults.length}人）${photos < adults.length ? '。写真のない人はアバター（絵文字）で表示します' : ''}`, ''],
+      needLeader ? [leaders === teams.length, 'チーム戦の代表者', `${leaders} / ${teams.length} チーム${leaders < teams.length ? '（代表者のいないチームは、チームの全員が回答できます）' : ''}`, ''] : null,
+      [!miss.length, 'BGM・動画・画像', miss.length ? `未配置 ${miss.length}件：${miss.slice(0, 4).map((r) => r.file).join('、')}${miss.length > 4 ? ' ほか' : ''}` : 'すべて配置済み', miss.length ? go('media', '映像・画像タブ') : ''],
+      [joined >= competing.length, 'スマホのログイン', `${joined} / ${competing.length}人`, ''],
+      [!!L.autoPilot, '自動進行', L.autoPilot ? 'ON（本番スタートから自動で進みます）' : 'OFF（手動）。下の「自動進行」で ON にしてください', ''],
+    ].filter(Boolean);
+    const ng = rows.filter((r) => !r[0]).length;
+    const lb = lastBundle && Date.now() - lastBundle.at < 30 * 60 * 1000 && (lastBundle.skipped || []).length
+      ? `<div class="muted" style="font-size:11px">直前の一式で読み込まなかったもの：${esc(lastBundle.skipped.slice(0, 6).join('、'))}</div>` : '';
+    return `<div class="preflight ${ng ? 'ng' : 'ok'}"><div class="pf-head"><b>本番前チェック</b>${ng ? `<span class="tag ng">要確認 ${ng}</span>` : '<span class="tag ok">準備OK</span>'}
+        <label class="btn sm blue" title="名簿ファイル（写真つき）・BGM・画像をまとめた zip">📦 本番データ一式（.zip）を読み込む<input type="file" data-bundle accept=".zip,application/zip,.json,application/json" hidden></label></div>
+      ${rows.map(([ok, label, text, btn]) => `<div class="pf-row ${ok ? 'ok' : 'ng'}"><span class="pf-i">${ok ? '✅' : '⚠️'}</span><b>${esc(label)}</b><span class="pf-t">${esc(text)}</span>${btn}</div>`).join('')}
+      <div data-uploads></div>${lb}</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gotab]');
+    if (!b) return;
+    tab = b.dataset.gotab;
+    location.hash = tab;
+    renderTab();
+    window.scrollTo(0, 0);
+  });
+
+  // チーム戦：各チームの回答代表者とスマホの接続状態（つながっていなければその場で代表者を変えられる）
+  function leadersHTML() {
+    if (C.meta.teamSubmit !== 'leader') return '';
+    const rows = C.teams.map((t) => {
+      const members = C.participants.filter((p) => p.teamId === t.id && p.competing !== false);
+      const leader = C.participants.find((p) => p.id === t.leaderId);
+      const on = leader && A.online[leader.id];
+      const rh = A.live.rehearsal;
+      const bot = leader && !on && rh && rh.on && rh.bots && A.live.logins && A.live.logins[leader.id] && A.live.logins[leader.id].bot;
+      const state = !leader ? '<span class="tag gold">代表者なし（チーム全員が回答できます）</span>'
+        : on ? '<span class="tag ok">接続中</span>' : bot ? '<span class="tag gold">リハーサル：ダミーが回答</span>' : '<span class="tag ng">⚠ スマホがつながっていません</span>';
+      return `<div class="leader-row"><span class="team-dot" style="background:${esc(t.color)}"></span><b>${esc(t.name)}</b>
+        <select data-setleader="${esc(t.id)}"><option value="">（代表者なし）</option>${members.map((p) => `<option value="${esc(p.id)}" ${t.leaderId === p.id ? 'selected' : ''}>${esc(p.name)}${A.online[p.id] ? '' : '（未接続）'}</option>`).join('')}</select>${state}</div>`;
+    }).join('');
+    return `<div class="ctrl-group leaders"><span class="lbl">回答代表者</span><div style="flex:1">${rows}
+      <div class="muted" style="font-size:11px;margin-top:4px">代表者のスマホが使えないときは、ここで別の人に変えるか、下の回答状況の「代理回答」で運営が入力できます。</div></div></div>`;
+  }
+
   function controlHTML() {
     const L = A.live;
     const s = C.scenes[L.sceneIndex];
@@ -374,7 +478,9 @@
       <div class="clocks"><span data-clock="now">現在 <b>-</b></span><span data-clock="scene">シーン <b>-</b> ／ 予定尺 ${fmtMS(s.duration || 0)}</span>
         <span data-clock="delay">予定との差 <b>-</b></span><span data-clock="end">終了見込み <b>-</b></span>
         <span data-clock="event">イベント経過 <b>-</b></span><span data-timer>タイマー <b>-</b></span></div>
-      <button class="big-next" data-live="next" ${na ? '' : 'disabled'}>▶ ${esc(na ? na.label : '最後のシーンです')}</button>`);
+      <button class="big-next ${na && na.start ? 'start' : ''}" data-live="next" ${na ? '' : 'disabled'}>▶ ${esc(na ? na.label : '最後のシーンです')}</button>${startNote(na)}`);
+    parts.push(preflightHTML());
+    parts.push(rehearsalHTML());
     parts.push(autoPilotHTML());
     const grp = (label, html) => `<div class="ctrl-group"><span class="lbl">${label}</span>${html}</div>`;
     parts.push(grp('進行', `<button class="btn" data-live="prev">◀ 前のシーン</button>
@@ -388,6 +494,7 @@
       parts.push(grp('タイマー', `<button class="btn" data-live="extend" data-sec="10">+10秒</button><button class="btn" data-live="extend" data-sec="30">+30秒</button>
         <button class="btn" data-live="extend" data-sec="60">+1分</button><button class="btn" data-live="extend" data-sec="-10">-10秒</button><button class="btn red" data-live="stopTimer">タイマー停止</button>`));
     }
+    if ((g && g.scope === 'team') || s.type === 'lobby') parts.push(leadersHTML());
     if (g) {
       const ph = L.phase;
       const btns = [];
@@ -425,7 +532,9 @@
     if (!g || !A.detail) return '';
     const d = A.detail;
     const qs = d.qs.map((id) => g.questions.find((q) => q.id === id)).filter(Boolean);
-    const subjects = g.scope === 'team' ? C.teams.map((t) => t.id) : C.participants.filter((p) => p.competing !== false).map((p) => p.id);
+    // 個人戦：子供は出ない（設定で「子供も個人戦に参加」のときだけ表示）
+    const subjects = g.scope === 'team' ? C.teams.map((t) => t.id)
+      : C.participants.filter((p) => p.competing !== false && (p.role !== 'child' || C.meta.childrenIndividual === true)).map((p) => p.id);
     const maskCls = showAnswers ? '' : 'mask';
     const head = `<div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">回答状況 <span class="muted" style="font-size:12px">${esc(MODE_LABEL[g.mode])} ・ ${g.scope === 'team' ? 'チーム戦' : '個人戦'}</span></h2>
       <button class="btn sm ${showAnswers ? 'on' : ''}" data-live="toggleAnswers">${showAnswers ? '🙈 正解を隠す' : '👁 正解を表示'}</button></div>`;
@@ -563,7 +672,7 @@
     const s = L && C.scenes[L.sceneIndex];
     const gid = s && s.type === 'game' ? s.gameId : null;
     switch (k) {
-      case 'next': b.disabled = true; await act('next'); break;
+      case 'next': if (!confirmStart()) break; b.disabled = true; await act('next'); break;
       case 'prev': if (confirm('前のシーンに戻りますか？')) await act('prev'); break;
       case 'pause': await act('pause'); break;
       case 'resume': await act('resume'); break;
@@ -612,11 +721,27 @@
       case 'cueClear': await act('cue', { text: '' }); break;
       case 'schedNow': if (confirm('今のシーンが予定どおりに始まったとみなして、予定時刻をずらします（リハーサル用）。よろしいですか？')) await act('scheduleBase', { mode: 'now' }); break;
       case 'schedClear': await act('scheduleBase', { mode: 'clear' }); break;
+      case 'rehearsalStart': {
+        const speed = Number(($('#rh-speed') || {}).value) || 1;
+        const bots = !!($('#rh-bots') || {}).checked;
+        if (!confirm(`リハーサルを始めます（${speed > 1 ? speed + '倍速' : '等倍'}・ダミー参加者 ${bots ? 'ON' : 'OFF'}）。\n今の進行・回答・COIN は消えてロビーに戻ります（ログインとアバターはそのまま・自動バックアップあり）。\nよろしいですか？`)) break;
+        if ((await act('rehearsal', { on: true, speed, bots })).ok) Z.toast('リハーサルを始めました。「本番スタート」を押すと進みます', 'ok');
+        break;
+      }
+      case 'rehearsalEnd':
+        if (!confirm('リハーサルを終了します。\nリハーサル中の回答・COIN を消してロビーに戻します（ログインとアバターはそのまま）。\n本番はロビーから「本番スタート」で始めます。よろしいですか？')) break;
+        if ((await act('rehearsal', { on: false })).ok) Z.toast('リハーサルを終了しました。本番の準備ができています', 'ok');
+        break;
       default:
     }
   });
   document.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.matches('[data-setleader]')) {
+      act('setLeader', { teamId: el.dataset.setleader, pid: el.value }).then((r) => { if (r.ok) Z.toast('回答代表者を変更しました', 'ok'); });
+      el.blur();
+      return;
+    }
     if (el.matches('[data-proxy]')) {
       const s = C.scenes[A.live.sceneIndex];
       const v = el.value;
@@ -628,7 +753,7 @@
   });
   document.addEventListener('keydown', (e) => {
     if (tab !== 'live' || !A || isEditing() || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'ArrowRight') { e.preventDefault(); act('next'); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); if (confirmStart()) act('next'); }
     if (e.key === 'p' || e.key === 'P') act(A.live.paused ? 'resume' : 'pause');
   });
 
@@ -771,7 +896,8 @@
       ${F('固定開始時刻（任意）', p + '.fixedStart', 'text', { ph: '例 19:00', help: '空欄＝前のシーンの直後に開始' })}${F('担当', p + '.staff', 'text', { ph: '例 司会A・音響B' })}
       ${F('BGM', p + '.bgm', 'media', { kind: 'audio', help: bgmHelp, ph: 'none / ファイル名' })}
       ${F('背景画像（このシーンだけ）', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝ゲームの背景 → 全体の背景' })}
-      ${s.type !== 'game' ? F('○秒後に自動で次へ', p + '.autoNextSec', 'number', { help: '0＝しない。例：曲に合わせて起動 → 35秒後に VO1 へ' }) : '<div></div>'}<div></div>
+      ${s.type !== 'game' ? F('○秒後に自動で次へ', p + '.autoNextSec', 'number', { help: '0＝しない。例：曲に合わせて起動 → 35秒後に VO1 へ' }) : '<div></div>'}
+      ${i > 0 ? F('この場面の前で自動進行を止める', p + '.manualStart', 'check', { help: '運営が「はじめる」を押すまで待つ（例：最終ランキング）' }) : '<div></div>'}
       ${F('進行メモ（司会・スタッフ向け。進行タイマーに表示）', p + '.note', 'textarea', { cls: 'span-all', rows: 2, ph: '例：動画終了後、司会が「それでは任務開始！」で次へ' })}`;
     let extra = '';
     switch (s.type) {
@@ -795,7 +921,7 @@
       case 'ranking':
         extra = `${F('ランキング種別', p + '.rankingType', 'select', { options: [['individual', '個人（大人）'], ['junior', 'ジュニア（子供）'], ['team', 'チーム']] })}
           ${F('表示人数（0＝全員）', p + '.topN', 'number')}${F('見出しラベル', p + '.label')}
-          ${F('下位から1人ずつ公開', p + '.stepReveal', 'check')}${F('金額を伏せる', p + '.hideValues', 'check')}`;
+          ${F('1人（1チーム）ずつ公開', p + '.stepReveal', 'check')}${F('公開の順番', p + '.revealOrder', 'select', { options: [['top', '1位から（上から順番に）'], ['bottom', '最下位から']] })}${F('ポイントを伏せる', p + '.hideValues', 'check')}`;
         break;
       case 'awards':
         extra = F('特別賞（1行に1つ・表示のみ）', p + '.specialAwards', 'lines', { cls: 'span-all', rows: 3 });
@@ -849,7 +975,15 @@
         ${F('1問の既定配点（COIN）', p + '.pointsPerCorrect', 'number', { help: '問題ごとの配点が0のとき使用' })}
         ${g.mode === 'rush' ? `${F('不正解時のロック（ミリ秒）', p + '.wrongLockMs', 'number', { step: 500 })}${F('ゴールまでの正解数（演出用）', p + '.goal', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}` : `${F('開始時に抽選する問題数（0＝全問）', p + '.draw', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}`}
         ${F('ルール説明中の動画', p + '.introVideo', 'media', { kind: 'video', ph: '（任意）' })}
-        ${F('スタート時のBGM（1回だけ）', p + '.startBgm', 'media', { kind: 'audio', ph: '（任意）', help: 'ゲームが始まったときに1回だけ流し、終わったら進行表のBGMに切り替わります。ゲームのBGMはルール説明の間は流れません' })}
+        ${F('スタート時のBGM（1回だけ）', p + '.startBgm', 'media', { kind: 'audio', ph: '（任意）', help: 'スタートしたときに1回だけ流し、終わったら右の「ゲーム中のBGM」に切り替わります' })}
+        ${(() => {
+          // ゲーム中のBGM（くり返し）＝タイムラインでこのゲームを使う場面の BGM（同じ設定をここからも変えられる）
+          const si = C.scenes.findIndex((x) => x.type === 'game' && x.gameId === g.id);
+          return si >= 0 ? F('ゲーム中のBGM（くり返し）', `scenes.${si}.bgm`, 'media', { kind: 'audio', ph: '（任意）', help: 'スタートしてから結果発表まで流れます（ルール説明の間は流れません）。タイムラインの場面のBGMと同じ設定です' })
+            : '<div class="muted" style="font-size:12px">ゲーム中のBGM：タイムラインにこのゲームの場面を入れると設定できます</div>';
+        })()}
+        ${g.scope === 'team' ? F('チーム戦の操作', p + '.teamDraft', 'select', { options: [['leader', '代表者のスマホだけ'], ['all', 'みんなで選べる・丸を付けられる（提出は代表者）']] }) : ''}
+        ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>
@@ -1043,9 +1177,9 @@
     return `<h1>参加者・チーム <small>名簿はスプレッドシートから貼り付けで一括登録できます</small></h1>
       <div class="box"><h2>チーム（部隊）</h2><table class="t"><tr><th>チーム名</th><th>部隊コード</th><th>事業部</th><th>色</th><th>回答代表者</th><th>人数</th><th></th></tr>${teams}</table>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-op="add" data-path="teams" data-tpl="team">＋ チーム追加</button>
-        <span class="muted" style="font-size:12px">回答の確定：${C.meta.teamSubmit === 'leader' ? '代表者のみ' : 'チームの誰でも'}（設定タブで変更）</span></div></div>
+        <span class="muted" style="font-size:12px">チーム戦の操作：${C.meta.teamSubmit === 'leader' ? '回答代表者のスマホだけ（代表者なしのチームは全員）' : 'チームの誰でも'}（設定タブで変更）</span></div></div>
       <div class="box"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">参加者（${C.participants.length}人）</h2>
-        <button class="btn sm" data-op="add" data-path="participants" data-tpl="participant">＋ 参加者追加</button><button class="btn sm blue" data-roster>📋 名簿インポート</button><label class="btn sm blue" title="名前と写真が入った名簿ファイル（.json）を読み込みます">🖼 名簿ファイル（写真つき）<input type="file" id="rosterPackIn" accept="application/json,.json" hidden></label><button class="btn sm primary" data-print>🪪 パスポート（QR）を印刷</button></div>
+        <button class="btn sm" data-op="add" data-path="participants" data-tpl="participant">＋ 参加者追加</button><button class="btn sm blue" data-roster>📋 名簿インポート</button><label class="btn sm blue" title="名前と写真が入った名簿ファイル（.json）、または本番データ一式（.zip）を読み込みます">🖼 名簿ファイル（写真つき .json / 一式 .zip）<input type="file" id="rosterPackIn" accept="application/json,.json,.zip,application/zip" hidden></label><button class="btn sm primary" data-print>🪪 パスポート（QR）を印刷</button></div>
         <div class="scroll" style="max-height:none"><table class="t"><tr><th>ID</th><th>名前</th><th>チーム</th><th>区分</th><th>競技対象</th><th>役職</th><th>アバター</th><th>写真</th><th>ログイン</th><th></th></tr>${people}</table></div>
         <p class="muted" style="font-size:12px">・「競技対象」を外すとランキング・チーム平均の対象外（乳児など）。子供はジュニアランキングで別枠表彰。<br>・参加用URL：<span class="mono">${esc(INFO.joinUrl || '')}</span>（会場画面のQRと同じ）。パスポートのQRは本人専用のログインURLです。${INFO.tunnel ? '<br><b style="color:#ffd84a">⚠ インターネット公開中は起動のたびにURLが変わります。パスポートは印刷せず、会場画面のQRから参加してもらってください。</b>' : ''}</p></div>`;
   }
@@ -1130,8 +1264,8 @@
         <div class="box"><h2>ジュニア（子供）</h2><div class="scroll">${rankTable(sc.junior)}</div></div>
         <div class="box"><h2>チームランキング</h2>${rankTable(sc.teams, 'team')}
           <div class="grid" style="margin-top:12px">${F('チーム順位の計算', 'meta.teamScoreMode', 'select', { options: [['average', 'メンバー個人COINの平均（人数差を吸収）'], ['sum', 'メンバー個人COINの合計']] })}
-          ${F('子供もチーム平均に含める', 'meta.includeChildrenInTeam', 'check')}
-          ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number')}${F('WANTED単位', 'meta.wantedUnit')}</div></div></div>
+          ${F('子供もチーム平均に含める', 'meta.includeChildrenInTeam', 'check', { help: 'OFF＝チームの点は大人の平均' })}${F('子供も個人戦に参加', 'meta.childrenIndividual', 'check', { help: 'OFF＝子供はチーム戦のポイントだけ' })}
+          ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number', { help: '1＝ポイントそのまま（例：236 COIN）' })}${F('WANTED単位', 'meta.wantedUnit')}</div></div></div>
       <div class="grid g2">${coinBox('手動調整')}
         <div class="box"><h2>ゲーム別</h2><table class="t"><tr><th>ゲーム</th><th>形式</th><th>状態</th><th></th></tr>${games}</table>
           <div class="row" style="margin-top:10px"><a class="btn" href="/api/export/results.csv?key=${encodeURIComponent(pw)}">📄 結果CSVをダウンロード</a><a class="btn" href="/api/export/backup.json?key=${encodeURIComponent(pw)}">💾 全データバックアップ</a></div></div></div>
@@ -1299,7 +1433,7 @@
       if (res && res.ok) {
         tries = 0; off = body.size; u.sent = off; u.note = '';
         renderUploads();
-        if (body.done) break;
+        if (body.done) { if (body.bundle) u.bundle = body.bundle; break; }
         continue;
       }
       if (res && res.status === 409 && typeof body.size === 'number') { off = body.size; u.sent = off; if (body.error === 'busy') await sleep(1000); continue; }
@@ -1323,7 +1457,11 @@
     renderUploads();
     const p = upQueue.then(() => uploadOne(u));
     upQueue = p.catch((e) => { u.state = 'error'; u.error = e.message; renderUploads(); Z.toast(`${u.name}：${e.message}`, 'error'); });
-    const done = p.then((n) => { Z.toast(`${n} を保存しました`, 'ok'); return n; });
+    const done = p.then((n) => {
+      if (u.bundle) bundleDone(u.bundle);
+      else Z.toast(`${n} を保存しました`, 'ok');
+      return n;
+    });
     done.catch(() => {}); // エラーは upQueue 側でトースト表示済み
     return done;
   }
@@ -1338,10 +1476,33 @@
     if (d) { const i = UPLOADS.findIndex((x) => x.key === d.dataset.updismiss); if (i >= 0) UPLOADS.splice(i, 1); renderUploads(); }
   });
 
+  // 本番データ一式（.zip）：名簿ファイル（写真つき）・BGM・画像・動画をまとめて読み込む
+  function bundleOK(file) {
+    return confirm(`「${file.name}」を本番データ一式として読み込みます。\n\n・中の BGM・画像・動画を保存します（同じ名前のファイルは置き換え）\n・名簿ファイルが入っていれば、参加者をその名簿（名前・チーム・写真・代表者）に置き換えます\n　（同じチーム・同じ名前の人は QR やログインをそのまま引き継ぎます）\n\nよろしいですか？`);
+  }
+  function bundleDone(b) {
+    const kinds = { audio: 0, image: 0, video: 0 };
+    (b.files || []).forEach((f) => { kinds[f.kind] = (kinds[f.kind] || 0) + 1; });
+    const parts = [];
+    if (b.roster) parts.push(`参加者 ${b.roster.count}人（写真 ${b.roster.photos}枚・代表者 ${b.roster.leaders}チーム）`);
+    if (kinds.audio) parts.push(`BGM・音声 ${kinds.audio}`);
+    if (kinds.image) parts.push(`画像 ${kinds.image}`);
+    if (kinds.video) parts.push(`動画 ${kinds.video}`);
+    Z.toast(`本番データを読み込みました：${parts.join('・') || 'なし'}`, 'ok');
+    lastBundle = { at: Date.now(), ...b };
+    renderTab();
+  }
+  let lastBundle = null;
+
   // ファイルを受け取って保存名を決め、アップロード（同名は置き換え確認、forceName で指定名に保存）
   function handleFiles(files, { kind = '', forceName = '' } = {}) {
     const jobs = [];
     for (const file of Array.from(files || [])) {
+      if (extOf(file.name) === '.zip' && !forceName) {
+        if (!file.size) { Z.toast(`${file.name}：空のファイルです`, 'error'); continue; }
+        if (bundleOK(file)) jobs.push(enqueueUpload(file, safeFileName(file.name) || 'bundle.zip'));
+        continue;
+      }
       const k = kindOfFile(file.name);
       if (!k) { Z.toast(`${file.name}：対応していない形式です`, 'error'); continue; }
       if (kind && k !== kind) { Z.toast(`${file.name}：${KIND_LABEL[kind]}ファイルを選んでください`, 'error'); continue; }
@@ -1394,8 +1555,8 @@
     </div>`;
   }
 
-  function mediaHTML() {
-    const usage = usageMap();
+  // タイムライン・ゲーム・キャラなどで指定中のファイル（未配置のチェックに使う）
+  function requiredFiles() {
     const required = [];
     C.scenes.forEach((s) => { if (s.video) required.push({ file: s.video, where: s.title, kind: 'video' }); if (s.bgm && s.bgm !== 'none') required.push({ file: s.bgm, where: s.title, kind: 'audio' }); });
     C.games.forEach((g) => { if (g.introVideo) required.push({ file: g.introVideo, where: g.title + '（ルール説明）', kind: 'video' }); });
@@ -1407,8 +1568,13 @@
     C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
     Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
     C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));
+    return required.filter((r) => !/^(https?:)?\//.test(r.file));
+  }
+  function mediaHTML() {
+    const usage = usageMap();
+    const required = requiredFiles();
     const have = new Set(MEDIA.map((m) => m.file));
-    const missing = required.filter((r) => !have.has(r.file) && !/^(https?:)?\//.test(r.file)).length;
+    const missing = required.filter((r) => !have.has(r.file)).length;
     const req = required.map((r) => `<tr><td>${KIND_LABEL[r.kind]}</td><td class="mono">${esc(r.file)}</td><td>${esc(r.where)}</td>
       <td>${have.has(r.file) ? '<span class="tag ok">配置済み</span>' : `<span class="tag ng">未配置</span> <label class="btn xs blue">この名前で保存<input type="file" hidden accept="${KIND_ACCEPT[r.kind]}" data-upfor="${esc(r.file)}"></label>`}</td></tr>`).join('');
     const list = MEDIA.filter((m) => mediaFilter === 'all' || m.kind === mediaFilter);
@@ -1416,7 +1582,7 @@
     MEDIA.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
     const sfx = (C.sfx || []).map((x, i) => `<tr><td><input data-bind="sfx.${i}.name" value="${esc(x.name)}"></td><td><input data-bind="sfx.${i}.file" value="${esc(x.file)}" list="dl-audio"></td><td>${opBtns('sfx', i, { dup: false })}</td></tr>`).join('');
     return `<h1>映像・画像・音声 <small>ストーリー動画・ゲーム画像・BGM をサーバーに保管（同じ名前で保存すると差し替え）</small></h1>
-      <div class="box"><div class="media-drop" id="drop">ここに動画・画像・音声ファイルをドラッグ＆ドロップ<br><small>（またはクリックして選択 ・ 動画 mp4 / webm / mov、画像 png / jpg / webp / svg、音声 mp3 / wav / m4a）<br>大きな動画も 8MB ずつ送信し、途中で切れても続きから再開します</small><input type="file" id="fileIn" multiple hidden></div>
+      <div class="box"><div class="media-drop" id="drop">ここに動画・画像・音声ファイルをドラッグ＆ドロップ<br><small>（またはクリックして選択 ・ 動画 mp4 / webm / mov、画像 png / jpg / webp / svg、音声 mp3 / wav / m4a）<br>📦 本番データ一式（.zip）もここに入れると、中の名簿・写真・BGM・画像をまとめて読み込みます<br>大きな動画も 8MB ずつ送信し、途中で切れても続きから再開します</small><input type="file" id="fileIn" multiple hidden></div>
         <div data-uploads style="margin-top:8px">${uploadsHTML()}</div><div style="margin-top:10px" id="storageInfo">${storageHTML()}</div></div>
       <div class="box"><div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">ライブラリ</h2>
         ${['all', 'video', 'image', 'audio'].map((k) => `<button class="btn sm ${mediaFilter === k ? 'on' : ''}" data-mfilter="${k}">${k === 'all' ? 'すべて' : KIND_LABEL[k]}（${counts[k] || 0}）</button>`).join('')}</div>
@@ -1554,9 +1720,9 @@
   function settingsHTML() {
     return `<h1>設定・デザイン</h1>
       <div class="grid g2"><div class="box"><h2>イベント</h2><div class="grid g2">${F('イベント名', 'meta.eventName')}<div></div>${F('開催日', 'meta.eventDate', 'text', { ph: '2026-12-22', help: '時間管理（押し・巻き）の基準' })}${F('開始時刻', 'meta.startTime', 'text', { ph: '18:00', help: '最初のシーンの開始予定' })}
-          ${F('チーム回答の確定', 'meta.teamSubmit', 'select', { options: [['any', 'チームの誰でも確定できる'], ['leader', '回答代表者のみ（参加者タブで設定）']] })}
+          ${F('チーム回答の確定', 'meta.teamSubmit', 'select', { options: [['any', 'チームの誰でも確定できる'], ['leader', '回答代表者のスマホだけで操作（参加者タブで設定）']] })}
           ${F('参加用URL（公開サーバー利用時）', 'meta.publicUrl', 'text', { ph: '空欄＝自動', help: '空欄なら自動（このPCのLANアドレス、またはクラウドの公開URL）。独自ドメインを使う場合に入力（QRに反映）。npm run online で起動中はインターネット公開のURLが優先されます' })}
-          ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number')}${F('WANTED単位', 'meta.wantedUnit')}</div></div>
+          ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number', { help: '1＝ポイントそのまま（例：236 COIN）' })}${F('WANTED単位', 'meta.wantedUnit')}</div></div>
         <div class="box"><h2>参加用QR</h2><div class="row" style="align-items:flex-start"><img src="/api/qr.svg?text=${encodeURIComponent(INFO.joinUrl || '')}" style="width:150px;background:#fff;padding:6px;border-radius:8px">
           <div class="grow" style="font-size:12px;line-height:1.8"><b class="mono">${esc(INFO.joinUrl || '')}</b><br><span class="muted">このPCのアドレス：</span><br>${(INFO.lan || []).map((u) => `<span class="mono">${esc(u)}</span>`).join('<br>') || '<span class="muted">LAN未接続</span>'}
           <br>${INFO.tunnel === 'starting' ? '<b>🌐 インターネット公開を準備中…</b>' : INFO.tunnel ? '<b style="color:#3ddc84">🌐 インターネット公開中</b>：モバイル回線のまま参加できます（URLは起動のたびに変わります）' : '<span class="muted">参加者のスマホが同じWi-Fiに接続している必要があります。モバイル回線で参加させるには <span class="mono">npm run online</span> で起動します。</span>'}</div></div></div></div>
@@ -1591,10 +1757,11 @@
   });
   // 名簿ファイル（写真つき）：名前・チーム・写真をまとめて登録（公開の GitHub に名前や写真を置かないため）
   document.addEventListener('change', async (e) => {
-    if (e.target.id !== 'rosterPackIn') return;
+    if (e.target.id !== 'rosterPackIn' && !(e.target.dataset && 'bundle' in e.target.dataset)) return;
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    if (extOf(f.name) === '.zip') { handleFiles([f]); return; }
     let pack;
     try { pack = JSON.parse(await f.text()); } catch (err) { Z.toast('名簿ファイルを読み取れませんでした', 'error'); return; }
     const n = Array.isArray(pack.participants) ? pack.participants.length : 0;

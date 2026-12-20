@@ -76,6 +76,9 @@
     $('#hudTitle').textContent = s ? (g ? `${g.title}${g.subtitle ? ' ｜ ' + g.subtitle : ''}` : s.title) : '';
     $('#hud').classList.toggle('hidden', !s || s.type === 'lobby' || (s.type === 'story' && s.effect === 'boot'));
     $('#paused').classList.toggle('hidden', !V.paused);
+    const rh = V.rehearsal ? `REHEARSAL リハーサル中${V.rehearsal.speed > 1 ? ` ・ ${V.rehearsal.speed}倍速` : ''}` : '';
+    setHTML($('#rehearsalBadge'), esc(rh));
+    $('#rehearsalBadge').classList.toggle('hidden', !rh);
 
     const strip = (x) => x && { ...x, progress: undefined, race: undefined };
     const key = JSON.stringify({
@@ -213,6 +216,7 @@
     if (g.phase === 'memory' && g.memory) return g.memory.grid ? renderBoard(g) : renderMemory(g);
     if (g.phase === 'review' && g.review) return renderReview(g);
     // 事業部ごとに別問題を同時進行：会場画面は時計と手順だけ（問題・答えは映さない）
+    if (g.divisional && g.phase === 'reveal' && (g.solutions || []).length) return renderSolutions(g);
     if (g.divisional && ['play', 'closed', 'reveal'].includes(g.phase)) return renderClockOnly(g);
     if (g.mode === 'rush') return renderRush(g);
     if (g.mode === 'sheet') return renderSheet(g);
@@ -245,6 +249,24 @@
       ${stepsHTML(g, true)}
       ${refHTML(g)}
     </div>`;
+  }
+
+  // 間違い探しの答え：事業部ごとの右の絵に、正解の場所（番号）と各チームの丸（チームの色）。見つけた数とポイント
+  function renderSolutions(g) {
+    const sols = g.solutions || [];
+    const pics = sols.map((q) => {
+      const aspect = q.aspect || 0.75;
+      const spots = (q.spots || []).map((sp, i) => `<div class="spot sol" style="left:${sp.x}%;top:${sp.y}%;width:${sp.r * 2}%;height:${(sp.r * 2) / aspect}%;animation-delay:${i * 0.2}s"><b>${i + 1}</b></div>`).join('');
+      const marks = q.teams.map((t) => (t.marks || []).map((m) => `<span class="team-mark" style="left:${m.x}%;top:${m.y}%;--team:${esc((T(t.tid) || {}).color || '#fff')}"></span>`).join('')).join('');
+      const rows = q.teams.map((t) => {
+        const tm = T(t.tid) || {};
+        return `<div class="sol-team" style="--team:${esc(tm.color || '#fff')}"><span class="dot"></span><b>${esc(tm.name || '')}</b><span class="n">${(t.hits || []).length} / ${(q.spots || []).length} か所</span><span class="pt">+${t.score} COIN</span></div>`;
+      }).join('');
+      return `<div class="sol-col"><div class="sol-head">${esc(q.division === 'Alliance' ? 'アライアンス' : q.division || '')} の絵</div>
+        <div class="sol-pic"><div class="tap-img sol-img" style="--ar:${1 / aspect}"><img src="${esc(q.image2 || q.image)}" alt="">${spots}${marks}</div></div>
+        <div class="sol-teams">${rows}</div></div>`;
+    }).join('');
+    return `<div class="sol-wrap"><div class="code-label">ANSWER ・ 違いは全${(sols[0] && sols[0].spots || []).length}か所（1か所 ${sols[0] && sols[0].points || 10} COIN）</div><div class="sol-row">${pics}</div></div>`;
   }
 
   // 記憶ゲームの盤面（5行×6列・名前のみ・折り返し禁止）
@@ -488,10 +510,13 @@
     let list = type === 'team' ? V.scores.teams : type === 'junior' ? V.scores.junior : V.scores.individual;
     if (Number(s.topN) > 0) list = list.slice(0, Number(s.topN));
     const n = list.length;
-    const revealed = (i) => !s.stepReveal || i >= n - V.rankReveal;
-    const justNow = (i) => s.stepReveal && i === n - V.rankReveal;
+    // 順番に公開：1位から（上から）。場面の設定で revealOrder: 'bottom' のときだけ最下位から
+    const fromBottom = s.revealOrder === 'bottom';
+    const revealed = (i) => !s.stepReveal || (fromBottom ? i >= n - V.rankReveal : i < V.rankReveal);
+    const justNow = (i) => s.stepReveal && i === (fromBottom ? n - V.rankReveal : V.rankReveal - 1);
+    const asCoins = Z.bountyIsCoins(V.meta.wantedRate);
     const head = `<div class="wanted-head"><h2>${type === 'team' ? 'UNIT RANKING' : 'WANTED'}</h2><span class="badge gold">${esc(s.label || s.title)}</span>
-      ${type !== 'team' ? `<span class="muted mono" style="font-size:22px">1 COIN = ${Z.fmtBounty(1, V.meta.wantedRate, V.meta.wantedUnit)}</span>` : ''}</div>`;
+      ${type !== 'team' && !asCoins ? `<span class="muted mono" style="font-size:22px">1 COIN = ${Z.fmtBounty(1, V.meta.wantedRate, V.meta.wantedUnit)}</span>` : ''}</div>`;
     if (type === 'team') {
       const max = Math.max(1, ...list.map((r) => r.score));
       return `<div class="wanted-wrap">${head}<div class="team-rank">${list.map((r, i) => {
@@ -517,7 +542,7 @@
         <div class="pic">${p.photo ? `<div class="avatar photo" style="background-image:url('${esc(p.photo)}')"></div>` : `<span class="avatar ${p.avatar ? 'emoji' : 'initial'}" style="font-size:${fs(p.avatar ? 0.3 : 0.26)}px">${esc(p.avatar || Z.initial(p))}</span>`}</div>
         <div class="nm" style="font-size:${fs(0.1)}px">${esc(p.name)}</div>
         <div class="bounty" style="font-size:${fs(0.085)}px">${s.hideValues ? '???' : esc(Z.fmtBounty(r.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
-        <div class="coins" style="font-size:${fs(0.05)}px">${s.hideValues ? '' : r.coins + ' COIN'} ・ ${esc(p.agentId || '')}</div>
+        <div class="coins" style="font-size:${fs(0.05)}px">${s.hideValues || asCoins ? '' : r.coins + ' COIN ・ '}${esc(p.agentId || '')}</div>
       </div>`;
     });
     return `<div class="wanted-wrap">${head}<div class="wanted-grid" style="grid-template-columns:repeat(${cols}, ${pw}px)">${posters.join('')}</div></div>`;
@@ -534,7 +559,7 @@
       if (!r) return '<div class="pod"></div>';
       const p = P(r.pid) || {};
       return `<div class="pod ${cls[i]}" style="animation-delay:${[0.6, 1.2, 0][i]}s">${Z.avatar(p)}<div class="nm">${esc(p.name)}</div>
-        <div class="gold mono" style="font-size:26px">${r.coins} COIN ・ ${esc(Z.fmtBounty(r.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
+        <div class="gold mono" style="font-size:26px">${r.coins} COIN${Z.bountyIsCoins(V.meta.wantedRate) ? '' : ' ・ ' + esc(Z.fmtBounty(r.coins, V.meta.wantedRate, V.meta.wantedUnit))}</div>
         <div class="block">${r.rank}</div></div>`;
     }).join('');
     const team = V.scores.teams[0] ? T(V.scores.teams[0].tid) : null;
@@ -639,6 +664,8 @@
 
   function runEntry() {
     if (entryBusy) return;
+    // ロビーの間に並んだ「参戦！」が、本番スタート後のゲームや映像にかぶらないように（残りは右下に小さく）
+    if (!bigEntryOk()) { while (entryQueue.length) miniEntry(entryQueue.shift()); return; }
     const pid = entryQueue.shift();
     if (!pid) return;
     const p = P(pid);
@@ -746,6 +773,8 @@
           video.addEventListener('loadedmetadata', () => { if (elapsed < video.duration - 1) video.currentTime = elapsed; }, { once: true });
         }
         setVideoVisible(true);
+        // リハーサルの早送り中は動画も速く（ブラウザの上限 16 倍）
+        video.playbackRate = V.rehearsal ? Math.min(16, Math.max(1, V.rehearsal.speed || 1)) : 1;
         video.play().catch(() => {});
         video._cmdId = vs.cmdId;
       } else if (vs.cmd === 'pause') {
