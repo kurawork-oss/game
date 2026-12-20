@@ -226,7 +226,7 @@
     scene_evidence: () => ({ id: rid('s'), type: 'evidence', code: 'S-07', title: '証拠ファイル', duration: 60, bgm: '', evidenceIds: [] }),
     scene_ranking: () => ({ id: rid('s'), type: 'ranking', code: 'WANTED', title: 'ランキング', duration: 60, bgm: '', rankingType: 'individual', topN: 0, stepReveal: true, hideValues: false, label: '' }),
     scene_awards: () => ({ id: rid('s'), type: 'awards', code: '表彰', title: '表彰', duration: 120, bgm: '', specialAwards: [] }),
-    scene_ending: () => ({ id: rid('s'), type: 'ending', code: 'S-11', title: 'エンディング', duration: 180, video: '', bgm: '', message: 'THANK YOU' }),
+    scene_ending: () => ({ id: rid('s'), type: 'ending', code: 'S-11', title: 'エンディング', duration: 230, video: '', bgm: '', bgmLoop: false, rollSec: 0, credits: [], message: 'THANK YOU' }),
     scene_break: () => ({ id: rid('s'), type: 'break', code: 'BREAK', title: '休憩', duration: 600, bgm: '', characterId: '', message: 'まもなく再開します', showClock: true }),
     q_choice: () => ({ id: rid('q'), type: 'choice', prompt: '新しい問題', options: [{ text: '選択肢A' }, { text: '選択肢B' }, { text: '選択肢C' }, { text: '選択肢D' }], answer: 0, points: 0, time: 0, image: '', explanation: '', kidCard: null }),
     q_choice10: () => ({ id: rid('q'), type: 'choice', prompt: '新しい問題（10択）', options: Array.from({ length: 10 }, (_, i) => ({ text: '選択肢' + (i + 1) })), answer: 0, points: 0, time: 0, image: '', explanation: '', kidCard: { text: '', hint: 'ジェスチャーで伝えよう！', image: '' } }),
@@ -932,7 +932,12 @@
         extra = F('特別賞（1行に1つ・表示のみ）', p + '.specialAwards', 'lines', { cls: 'span-all', rows: 3 });
         break;
       case 'ending':
-        extra = `${F('動画ファイル', p + '.video', 'media', { kind: 'video' })}${F('最後のメッセージ', p + '.message', 'text', { cls: 'span2' })}`;
+        extra = `${F('最後のメッセージ', p + '.message', 'text', { cls: 'span2' })}
+          ${F('エンドロールの長さ（秒）', p + '.rollSec', 'number', { help: '0＝曲の長さに合わせる（最後の12秒はメッセージで止まる）' })}
+          ${F('曲をくり返す', p + '.bgmLoop', 'check', { help: 'OFF＝曲は1回だけ' })}
+          ${F('エンドロールの最後に入れる文（1行ずつ。# で始まる行は見出し）', p + '.credits', 'lines', { cls: 'span-all', rows: 4, ph: '# SPECIAL THANKS' })}
+          ${F('先に流す動画（任意）', p + '.video', 'media', { kind: 'video', help: '空欄＝黒い画面のエンドロールだけ' })}
+          <div class="span-all muted" style="font-size:12px">エンドロールには、最終結果（BEST UNIT・WANTED 1〜3位・ジュニア）、ミッション、キャラ、チームごとの全員の名前が自動で入ります。</div>`;
         break;
       case 'break':
         extra = `${F('会場画面のメッセージ', p + '.message', 'text', { cls: 'span2', ph: 'まもなく再開します' })}${F('案内キャラ', p + '.characterId', 'select', { options: charOptions() })}

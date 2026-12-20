@@ -343,13 +343,28 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .award-card .an { font-size: 40px; font-weight: 900; margin-top: 6px; }
 
 /* エンディング */
-.credits { position: absolute; inset: 0; overflow: hidden; mask-image: linear-gradient(180deg, transparent, #000 15%, #000 85%, transparent); }
-.credits-inner { position: absolute; left: 0; right: 0; top: 100%; text-align: center; animation: roll 60s linear forwards; }
-.credits h2 { font-size: 130px; letter-spacing: .3em; color: var(--gold); margin: 0 0 80px; font-weight: 900; }
-.credits h4 { font-family: var(--mono); letter-spacing: .4em; color: var(--accent); font-size: 28px; margin: 80px 0 20px; }
-.credits p { font-size: 42px; margin: 10px 0; font-weight: 700; }
-.credits .final { font-size: 64px; color: var(--gold); margin-top: 200px; font-weight: 900; }
-@keyframes roll { to { transform: translateY(calc(-100% - 1080px)); } }
+/* エンディング：黒い画面に文字が流れるエンドロール（位置は screen.js が曲の長さに合わせて動かす） */
+#stage.end-roll #hud, #stage.end-roll .bg-layer, #stage.end-roll .bg-grid, #stage.end-roll .bg-video, #stage.end-roll .bg-video-shade, #stage.end-roll #navigator { display: none; }
+#stage.end-roll { background: #000; }
+#stage.end-roll #main { top: 0; padding: 0; background: #000; }
+.credits { position: absolute; inset: 0; overflow: hidden; background: #000;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 88%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 88%, transparent 100%); }
+.credits-inner { position: absolute; left: 0; right: 0; top: 1080px; text-align: center; color: #f4f6fa; will-change: transform; }
+.credits .cr-open { padding-bottom: 40px; }
+.credits h2 { font-size: 120px; letter-spacing: .3em; color: var(--gold); margin: 0 0 24px; font-weight: 900; }
+.credits .cr-sub { font-size: 36px; color: #c9d2e0; letter-spacing: .12em; margin: 0; }
+.credits h4 { font-family: var(--mono); letter-spacing: .45em; color: var(--gold); font-size: 30px; margin: 150px 0 34px; font-weight: 700; }
+.credits p { font-size: 44px; margin: 12px 0; font-weight: 700; }
+.credits p small { margin-left: 16px; font-family: var(--mono); font-size: 20px; letter-spacing: .2em; color: var(--gold); vertical-align: middle; }
+.credits .cr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: baseline; margin: 14px auto; max-width: 1200px; }
+.credits .cr-role { text-align: right; font-family: var(--mono); font-size: 26px; letter-spacing: .2em; color: #9aa7bb; }
+.credits .cr-name { text-align: left; font-size: 44px; font-weight: 800; }
+.credits .cr-teams { display: flex; flex-direction: column; gap: 90px; }
+.credits .cr-team h5 { font-size: 52px; margin: 0 0 6px; font-weight: 900; letter-spacing: .08em; }
+.credits .cr-unit { font-family: var(--mono); font-size: 22px; letter-spacing: .3em; color: #9aa7bb; margin-bottom: 18px; }
+.credits .cr-final { margin-top: 420px; padding-bottom: 80px; }
+.credits .cr-msg { font-size: 66px; color: var(--gold); font-weight: 900; letter-spacing: .06em; }
+.credits .cr-logo { margin-top: 36px; font-family: var(--mono); font-size: 34px; letter-spacing: .6em; color: #9aa7bb; }
 
 /* オーバーレイ */
 #countdown { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(5,14,30,.75); font-size: 420px; font-weight: 900; color: var(--gold); font-family: var(--mono); text-shadow: 0 0 80px rgba(242,197,92,.8); }

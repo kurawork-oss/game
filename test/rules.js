@@ -60,6 +60,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   const legacyToy = legacy.games.find((g) => g.id === 'g_toy');
   delete legacyToy.teamDraft; delete legacyToy.tapTolerance; delete legacyToy.bgVideo; delete legacyToy.bgVideoWhen; delete legacyToy.bgVideoOpacity;
   legacyToy.rules[2] = '右の絵だけをタップ。チーム全員のマークが共有される';
+  // 以前のエンディング（動画 ending.mp4・曲はくり返し・180秒）
+  const legacyEnd = legacy.scenes.find((s) => s.type === 'ending');
+  Object.assign(legacyEnd, { video: 'ending.mp4', duration: 180 });
+  delete legacyEnd.bgmLoop; delete legacyEnd.rollSec; delete legacyEnd.credits;
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
@@ -98,7 +102,13 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(toy.teamDraft, 'all', '間違い探しはチーム全員が丸を付けられる');
     assert.strictEqual(toy.tapTolerance, 1.6);
     assert.ok(/みんなが丸を付けられ/.test(toy.rules[2]), toy.rules[2]);
-    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止）');
+    const end = C().scenes.find((s) => s.type === 'ending');
+    assert.strictEqual(end.video, '', 'エンディングは動画なし（黒い画面のエンドロール）');
+    assert.strictEqual(end.bgm, 'bgm_ending.mp3');
+    assert.strictEqual(end.bgmLoop, false, 'エンディングの曲は1回だけ');
+    assert.strictEqual(end.duration, 230);
+    assert.ok(Array.isArray(end.credits) && end.credits.length, 'エンドロールの文');
+    console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール）');
   }
 
   await act('autoPilot', { on: false });
