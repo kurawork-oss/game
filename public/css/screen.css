@@ -79,7 +79,7 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .lobby-left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
 .logo-big { font-family: var(--latin); font-size: 128px; font-weight: 700; letter-spacing: .3em; margin-right: -.3em; background: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 30px rgba(214,180,106,.35)); }
 .tagline { font-family: var(--mono); color: var(--muted); font-size: 18px; letter-spacing: .1em; }
-.qr-card { padding: 26px 26px 18px; border-radius: 22px; text-align: center; color: var(--ink); border: 8px solid transparent; background: #fbf7ee padding-box, var(--gold-grad) border-box; outline: 2px dashed rgba(140,106,52,.7); outline-offset: -18px; box-shadow: 0 0 60px rgba(214,180,106,.3), 0 20px 50px rgba(0,0,0,.6); }
+.qr-card { padding: 26px 26px 18px; border-radius: 22px; text-align: center; color: var(--ink); border: 8px solid transparent; background: linear-gradient(#fbf7ee, #fbf7ee) padding-box, var(--gold-grad) border-box; outline: 2px dashed rgba(140,106,52,.7); outline-offset: -18px; box-shadow: 0 0 60px rgba(214,180,106,.3), 0 20px 50px rgba(0,0,0,.6); }
 .qr-card img { width: 360px; height: 360px; display: block; }
 .qr-card .url { font-family: var(--mono); font-size: 22px; margin-top: 10px; font-weight: 700; }
 .qr-card .hint { font-size: 22px; margin-top: 4px; font-weight: 700; }
