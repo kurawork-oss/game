@@ -543,3 +543,33 @@ span.vs-emblem { display: block; background: var(--team); }
 .vs-join .cnt b { color: var(--gold); font-size: 30px; }
 .vs-member.off { opacity: .32; filter: grayscale(1); }
 .vs-member.on { animation: pop .5s both; }
+/* 正解発表の前のドラムロール */
+.drumroll-ov { position: absolute; inset: -10px; z-index: 12; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(10,8,4,.55), rgba(0,0,0,.82)); animation: fadeIn .3s both; }
+.dr-box { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 40px 90px; border-radius: 28px; border: 3px solid rgba(214,180,106,.7); background: rgba(14,12,8,.9); box-shadow: 0 0 80px rgba(214,180,106,.35); animation: drPulse .45s ease-in-out infinite alternate; }
+.dr-icon { font-size: 110px; line-height: 1; animation: drShake .11s linear infinite; }
+.dr-txt { font-family: var(--serif); font-size: 96px; font-weight: 900; letter-spacing: .12em; background: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.dr-bar { width: 520px; height: 10px; border-radius: 6px; background: rgba(214,180,106,.18); overflow: hidden; }
+.dr-bar i { display: block; height: 100%; width: 100%; background: var(--gold-text, #d6b46a); transform-origin: left; animation: drBar var(--dr, 4s) linear both; }
+.case-wrap.is-rolling .opt { animation: drOpt .55s ease-in-out infinite; }
+.case-wrap.is-rolling .opt:nth-child(2) { animation-delay: .14s; }
+.case-wrap.is-rolling .opt:nth-child(3) { animation-delay: .28s; }
+.case-wrap.is-rolling .opt:nth-child(4) { animation-delay: .42s; }
+@keyframes drPulse { from { transform: scale(1); } to { transform: scale(1.05); } }
+@keyframes drShake { 0% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } 100% { transform: rotate(-6deg); } }
+@keyframes drBar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes drOpt { 0%, 100% { border-color: rgba(214,180,106,.38); box-shadow: none; } 50% { border-color: var(--gold-hi); box-shadow: 0 0 30px rgba(214,180,106,.55); } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+/* 早押しボーナス */
+.fast-chip { display: inline-flex; align-items: center; gap: 14px; margin-left: 24px; padding: 8px 20px; border-radius: 999px; font-size: 24px; font-weight: 800; color: var(--gold-hi); border: 2px solid var(--gold); background: rgba(214,180,106,.12); animation: pop .5s both; }
+.fast-chip .bolt { font-size: 30px; }
+.fast-chip .sec { font-family: var(--mono); color: var(--muted); font-size: 20px; }
+.fast-chip b { color: var(--gold); }
+/* 参戦：いっしょに参戦する子供（大人を少し右に寄せ、子供は左手前に） */
+.ss-fig.with-kid { left: 10%; width: 50%; height: 92%; }
+.ss-kid { position: absolute; left: calc(-1% + var(--i, 0) * 12%); bottom: 0; width: 32%; height: 60%; display: flex; align-items: flex-end; justify-content: center; z-index: 1;
+  animation: ssFig calc(var(--k) * .55s) calc(var(--k) * .55s) cubic-bezier(.16,1,.3,1) both; }
+.ss-kid img { max-width: 100%; max-height: 100%; object-fit: contain; object-position: bottom center; filter: drop-shadow(0 20px 34px rgba(0,0,0,.65)); }
+.ss-noimg.kid { width: 300px; height: 300px; font-size: 130px; border-width: 8px; }
+.ss-with { margin: 4px 0 0 24px; animation: ssSlide calc(var(--k) * .4s) calc(var(--k) * .9s) cubic-bezier(.2,.9,.2,1) both; }
+.ss-with span { display: inline-block; font-size: 84px; font-weight: 900; font-style: italic; color: #fff; -webkit-text-stroke: 2px #1a1c20; paint-order: stroke fill;
+  filter: drop-shadow(4px 6px 0 rgba(0,0,0,.7)); }

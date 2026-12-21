@@ -21,7 +21,7 @@
   const S = Z.sched;
   // 差し替えできる効果音（会場画面で鳴る音）
   const SOUND_KEYS = [['start', 'スタート（ゲーム開始・記憶タイム開始）'], ['question', '出題'], ['close', '締切'], ['timeup', 'タイムアップ'],
-    ['reveal', '正解発表・答え合わせ'], ['fanfare', '結果発表'], ['tick', '残り5秒のカウント'], ['entry', '参加者の参戦'], ['evidence', '証拠入手'], ['notice', '通知・提出']];
+    ['drumroll', '正解発表の前のドラムロール'], ['reveal', '正解発表・答え合わせ'], ['fanfare', '結果発表'], ['tick', '残り5秒のカウント'], ['entry', '参加者の参戦'], ['evidence', '証拠入手'], ['notice', '通知・提出']];
   const soundTable = (base, cur, note) => `<table class="t"><tr><th style="width:38%">鳴るタイミング</th><th>音声ファイル（${note}）</th></tr>${SOUND_KEYS.map(([k, label]) => `<tr><td>${label}</td><td>${F('', `${base}.${k}`, 'media', { kind: 'audio', ph: (cur && cur[k]) || '内蔵の音' })}</td></tr>`).join('')}</table>`;
   const DIV_OPTS = [['', '（未設定）'], ['CR', 'CR'], ['Alliance', 'アライアンス'], ['HR', 'HR']];
   const divLabel = (d) => (DIV_OPTS.find((o) => o[0] === d) || [d, d])[1];
@@ -1003,6 +1003,8 @@
         ${g.scope === 'team' ? F('チーム戦の操作', p + '.teamDraft', 'select', { options: [['leader', '代表者のスマホだけ'], ['all', 'みんなで選べる・丸を付けられる（提出は代表者）']] }) : ''}
         ${g.mode === 'sheet' ? F('順位ボーナス（COIN・カンマ区切り）', p + '.rankBonus', 'text', { dtype: 'nums', help: '例：30,20,10 → 1位+30・2位+20・3位+10。順位＝見つけた数（正解数）が多い順、同じなら先に提出した順。空欄＝なし' }) : ''}
         ${g.mode === 'host' ? F('正解発表を見せる秒数', p + '.revealSec', 'number', { help: '自動進行で正解発表（解説）を見せる時間。空欄＝全体の設定（8秒）' }) : ''}
+        ${g.mode === 'host' ? F('正解発表の前のドラムロール（秒）', p + '.drumrollSec', 'number', { help: 'この秒数だけ「正解は…」を出してから答えを出す。0＝なし' }) : ''}
+        ${g.mode === 'host' ? F('早押しボーナス（COIN）', p + '.fastBonus', 'number', { help: '1問ごとに、いちばん早く正解したチーム（人）に足す COIN。0＝なし' }) : ''}
         ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
@@ -1248,7 +1250,9 @@
         <td><select data-bind="participants.${i}.teamId">${teamOpts.map(([v, l]) => `<option value="${esc(v)}" ${p.teamId === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
         <td><select data-bind="participants.${i}.role"><option value="adult" ${p.role !== 'child' ? 'selected' : ''}>大人</option><option value="child" ${p.role === 'child' ? 'selected' : ''}>子供</option></select></td>
         <td style="text-align:center"><input type="checkbox" data-bind="participants.${i}.competing" data-type="bool" ${p.competing !== false ? 'checked' : ''}></td>
-        <td><input data-bind="participants.${i}.title" value="${esc(p.title || '')}" placeholder="役職など" style="width:90px"></td>
+        <td>${p.role === 'child'
+          ? `<select data-bind="participants.${i}.parentId" title="この大人が参戦したときに、いっしょに会場画面に出ます" style="width:120px"><option value="">（ひとりで）</option>${C.participants.filter((x) => x.teamId === p.teamId && x.role !== 'child').map((x) => `<option value="${esc(x.id)}" ${p.parentId === x.id ? 'selected' : ''}>${esc(x.name)}と参戦</option>`).join('')}</select>`
+          : `<input data-bind="participants.${i}.title" value="${esc(p.title || '')}" placeholder="役職など" style="width:90px">`}</td>
         <td><input data-bind="participants.${i}.avatar" value="${esc(p.avatar || '')}" style="width:52px" placeholder="🦁"></td>
         <td><input data-bind="participants.${i}.photo" value="${esc(p.photo || '')}" list="dl-image" placeholder="写真（任意）" style="width:110px"></td>
         <td style="white-space:nowrap"><span class="dot ${on ? 'on' : ''}"></span> ${lg ? `${Z.clock(lg.firstAt)}${lg.avatar ? ' ' + esc(lg.avatar) : ''}` : '<span class="muted">未</span>'}</td>

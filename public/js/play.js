@@ -345,6 +345,12 @@
   }
 
   // ---- host（1問ずつ） ----
+  // 早押しボーナスを取ったチーム（人）の名前
+  function fastName(g) {
+    const sid = g.fast ? g.fast.sid : '';
+    if (g.scope === 'team') return ((V.teams || []).find((t) => t.id === sid) || {}).name || '';
+    return (P(sid) || {}).name || '';
+  }
   function hostView(g, play, head) {
     const q = g.question;
     if (!q) return waitCard('次の問題を待っています', '');
@@ -365,20 +371,24 @@
       return `<div class="card">${qhead}
         <div class="result-box"><div class="mark ${ok ? 'ok' : 'ng'}">${ok ? '◯' : '×'}</div><div class="big">${ok ? '正解！' : r.none ? '未回答' : '残念…'}</div>
         ${r.score ? `<div class="gain">+${r.score} COIN</div>` : ''}
+        ${r.fast ? `<div class="gain fast">⚡ いちばん早く正解！ +${r.fast} COIN</div>` : ''}
         ${mon ? `<div class="capture"><div class="pic">${Z.monsterSVG(mon)}</div><div class="big">${esc(mon.name)} を捕獲した！</div></div>` : ''}</div>
         ${optionsHTML(q, { answer: q.answer, chosen: play.answer ? play.answer.value : null, disabled: true })}
         ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}
+        ${g.fast && !r.fast ? `<p class="fast-line">⚡ いちばん早く正解：<b>${esc(fastName(g))}</b>（+${g.fast.bonus} COIN）</p>` : ''}
         ${q.aside ? `<p class="aside">🤖 ${esc(q.aside)}</p>` : ''}</div>${docs}`;
     }
+    // ドラムロール中（正解発表の直前）：スマホでは答えを出さず、スクリーンに注目してもらう
+    const drum = g.drumroll ? '<div class="drum-ph"><span class="dr-i">🥁</span>正解は……<small>スクリーンに注目！</small></div>' : '';
     const answered = play.answer;
     if (q.type === 'text' && (answered || g.phase === 'closed')) {
       return `<div class="card">${qhead}<div class="locked" style="margin-top:12px">${answered ? `回答しました！<br><span class="gold" style="font-size:22px">${esc(answered.value)}</span>` : '締切！'}<br>
-        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div></div>`;
+        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div>${drum}</div>`;
     }
     if (answered || g.phase === 'closed') {
       const val = answered ? answered.value : null;
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
-        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>${docs}`;
+        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div>${drum}</div>${docs}`;
     }
     if (g.scope === 'team' && play.watchOnly) {
       const d = play.draft;
