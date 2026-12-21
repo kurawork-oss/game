@@ -398,7 +398,7 @@
     }
     if (A.live.sceneIndex !== 0 || A.live.eventStartedAt) return '';
     return `<div class="rehearsal"><span class="rh-tag">🎬 リハーサル</span>
-      <span class="rh-msg">本番前に、最初から最後まで通しで確認できます。<br><span class="muted">始めるとき・終えるときに進行・回答・COIN はリセット（ログインとアバターはそのまま）</span></span>
+      <span class="rh-msg">本番前に、最初から最後まで通しで確認できます。<br><span class="muted">始めるとき・終えるときに進行・回答・COIN はリセット（ログインはそのまま）</span></span>
       <select id="rh-speed"><option value="1">等倍（本番と同じ時間）</option><option value="10" selected>10倍速（約6分）</option><option value="20">20倍速（約3分）</option><option value="60">60倍速（約1分）</option></select>
       <label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="rh-bots" checked> ダミー参加者</label>
       <button class="btn blue" data-live="rehearsalStart">リハーサル開始</button></div>`;
@@ -426,7 +426,7 @@
     const go = (t, label) => `<button class="btn xs" data-gotab="${t}">${label}</button>`;
     const rows = [
       [!sample && people.length > 0, '名簿', sample ? 'まだサンプルの名簿（エージェントA1…）のままです。下の「本番データ一式」か、参加者タブの「名簿ファイル」を読み込んでください' : `${people.length}人・${teams.length}チーム`, go('people', '参加者を見る')],
-      [photos >= adults.length, '写真', `${photos}人分（大人 ${adults.length}人）${photos < adults.length ? '。写真のない人はアバター（絵文字）で表示します' : ''}`, ''],
+      [photos >= adults.length, '写真', `${photos}人分（大人 ${adults.length}人）${photos < adults.length ? '。写真のない人は名前の頭文字で表示します' : ''}`, ''],
       needLeader ? [leaders === teams.length, 'チーム戦の代表者', `${leaders} / ${teams.length} チーム${leaders < teams.length ? '（代表者のいないチームは、チームの全員が回答できます）' : ''}`, ''] : null,
       [!miss.length, 'BGM・動画・画像', miss.length ? `未配置 ${miss.length}件：${miss.slice(0, 4).map((r) => r.file).join('、')}${miss.length > 4 ? ' ほか' : ''}` : 'すべて配置済み', miss.length ? go('media', '映像・画像タブ') : ''],
       [joined >= competing.length, 'スマホのログイン', `${joined} / ${competing.length}人${Object.keys(logins).length ? '（テストでログインした分は、本番の前に「ログインを全部消す」で消すと、当日ログインしたときに参戦演出が出ます）' : ''}`,
@@ -733,12 +733,12 @@
       case 'rehearsalStart': {
         const speed = Number(($('#rh-speed') || {}).value) || 1;
         const bots = !!($('#rh-bots') || {}).checked;
-        if (!confirm(`リハーサルを始めます（${speed > 1 ? speed + '倍速' : '等倍'}・ダミー参加者 ${bots ? 'ON' : 'OFF'}）。\n今の進行・回答・COIN は消えてロビーに戻ります（ログインとアバターはそのまま・自動バックアップあり）。\nよろしいですか？`)) break;
+        if (!confirm(`リハーサルを始めます（${speed > 1 ? speed + '倍速' : '等倍'}・ダミー参加者 ${bots ? 'ON' : 'OFF'}）。\n今の進行・回答・COIN は消えてロビーに戻ります（ログインはそのまま・自動バックアップあり）。\nよろしいですか？`)) break;
         if ((await act('rehearsal', { on: true, speed, bots })).ok) Z.toast('リハーサルを始めました。「本番スタート」を押すと進みます', 'ok');
         break;
       }
       case 'rehearsalEnd':
-        if (!confirm('リハーサルを終了します。\nリハーサル中の回答・COIN を消してロビーに戻します（ログインとアバターはそのまま）。\n本番はロビーから「本番スタート」で始めます。よろしいですか？')) break;
+        if (!confirm('リハーサルを終了します。\nリハーサル中の回答・COIN を消してロビーに戻します（ログインはそのまま）。\n本番はロビーから「本番スタート」で始めます。よろしいですか？')) break;
         if ((await act('rehearsal', { on: false })).ok) Z.toast('リハーサルを終了しました。本番の準備ができています', 'ok');
         break;
       default:

@@ -776,13 +776,6 @@ io.on('connection', (socket) => {
       if (!socket.data.pid) return fail(cb, 'ログインしてください');
       try { reply(cb, fn(socket.data.pid, payload || {})); } catch (e) { console.error(e); fail(cb, 'エラーが発生しました'); }
     };
-    socket.on('player:avatar', withPid((pid, { avatar }) => {
-      const L = store.live;
-      L.logins[pid] = L.logins[pid] || { firstAt: Date.now() };
-      L.logins[pid].avatar = String(avatar || '').slice(0, 8);
-      engine.changed();
-      return { ok: true };
-    }));
     socket.on('player:answer', withPid((pid, p) => engine.submitAnswer(pid, p)));
     socket.on('player:draft', withPid((pid, p) => engine.setDraft(pid, p)));
     socket.on('player:tap', withPid((pid, p) => engine.tapMark(pid, p)));

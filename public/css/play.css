@@ -173,9 +173,6 @@ details.evid summary { font-weight: 900; padding: 12px; border-radius: 12px; bac
 .name-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; margin-bottom: 8px; border-radius: 12px; background: linear-gradient(180deg, rgba(34,28,19,.9), rgba(17,14,10,.92)); border: 1px solid rgba(214,180,106,.3); color: var(--text); font-size: 17px; font-weight: 800; text-align: left; }
 .name-btn small { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: 11px; }
 .name-btn.taken { opacity: .5; }
-.avatars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-.avatars button { font-size: 32px; padding: 8px 0; border-radius: 12px; background: rgba(214,180,106,.05); border: 2px solid rgba(214,180,106,.15); }
-.avatars button.on { border-color: var(--gold); background: rgba(214,180,106,.2); }
 
 /* オーバーレイ */
 #overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.75); display: flex; align-items: flex-end; }
