@@ -361,16 +361,19 @@
       <button class="btn sm" data-live="autoPilot" data-on="0">手動にする</button></div>`;
   }
 
-  // 「本番スタート」「最終ランキングをはじめる」は押し間違いがないように確認する
+  // 「本番スタート」「部隊ランキングをはじめる」などは押し間違いがないように確認する
   function confirmStart() {
     const na = A && A.nextAction;
     if (!na || !na.start) return true;
     const rh = A.live.rehearsal && A.live.rehearsal.on;
+    const from = A.live.sceneIndex + 1;
+    const stop = C.scenes.find((x, i) => i > from && x.manualStart);
+    const until = stop ? `「${stop.title}」の前で止まります` : '最後まで自動で進みます';
     if (A.live.sceneIndex === 0) {
       return confirm(rh ? 'リハーサルを始めます（本番スタートの練習）。よろしいですか？'
-        : '本番をスタートします。\nここから自動で進みます（最終ランキングの前で止まります）。よろしいですか？');
+        : `本番をスタートします。\nここから自動で進みます（${until}）。よろしいですか？`);
     }
-    return confirm(`${na.label.replace(/^「|」をはじめる$/g, '')} をはじめます。よろしいですか？\n（ここからエンディングまで自動で進みます）`);
+    return confirm(`${na.label.replace(/^「|」をはじめる$/g, '')} をはじめます。よろしいですか？\n（${stop ? `ここから自動で進み、${until}` : `ここから${until}`}）`);
   }
 
   // 「本番スタート」などの説明：次に止まるところまでの予定時間
