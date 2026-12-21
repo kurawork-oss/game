@@ -55,6 +55,7 @@
   });
   // FINAL MISSION：ヒントの解禁・残りわずか（だれでも告発できる）をお知らせ
   const huntSeenMarks = { key: '', hints: 0, last: false };
+  const huntSolvedSeen = { key: '', ids: new Set() };
   function huntNotices() {
     const g = V && V.game;
     const h = g && g.mode === 'hunt' ? g.hunt : null;
@@ -62,7 +63,7 @@
     const key = `${V.scene ? V.scene.id : ''}:${g.id}`;
     if (huntSeenMarks.key !== key) { Object.assign(huntSeenMarks, { key, hints: h.hints, last: h.lastChance }); return; }
     if (h.hints > huntSeenMarks.hints && ME) { Z.toast(`💡 ヒント ${h.hints} が解禁！ 謎のカードを見よう`, 'ok'); vibrate([60, 40, 60]); }
-    if (h.lastChance && !huntSeenMarks.last && ME) { Z.toast(`⏰ 残り ${Math.round(h.lastChanceSec / 60)} 分！ 謎が残っていても告発できる`, 'error'); vibrate([120, 60, 120]); }
+    if (h.lastChance && !huntSeenMarks.last && ME) { Z.toast(`⏰ 残り ${Math.round(h.lastChanceSec / 60)} 分！ 謎が残っていても${h.scope === 'team' ? '代表者が' : ''}告発できる`, 'error'); vibrate([120, 60, 120]); }
     huntSeenMarks.hints = h.hints;
     huntSeenMarks.last = h.lastChance;
   }
@@ -472,26 +473,29 @@
   const circled = (n) => '①②③④⑤⑥⑦⑧⑨⑩⑪⑫'[Number(n) - 1] || String(n);
   function huntView(g, play, head) {
     const H = g.hunt || {};
-    const me = play.hunt || { solved: {}, tries: {}, solvedCount: 0, total: H.total || 0, lockUntil: 0, canAccuse: '', accused: null };
+    const me = play.hunt || { solved: {}, tries: {}, solvedCount: 0, total: H.total || 0, lockUntil: 0, canAccuse: '', canSubmit: true, accused: null };
     if (local.huntGame !== g.id) { local.huntGame = g.id; local.huntTab = 'puzzles'; local.huntPin = ''; local.huntSeen = new Set(); }
     const coins = me.solvedCount * (H.puzzlePoints || 0);
+    const team = !!me.team;
+    const myTeam = team && ME ? ME.team : null;
     const accLine = me.accused
       ? `<span class="pill ok">告発ずみ：${esc(me.accused.value)}${me.accused.order ? `（${me.accused.order}番目）` : ''}</span>`
-      : me.canAccuse ? '<span class="pill red">告発できる！</span>' : `<span class="pill">告発まで あと ${Math.max(0, me.total - me.solvedCount)} 問</span>`;
+      : me.canAccuse ? `<span class="pill red">${team && !me.canSubmit ? '代表者が告発できる！' : '告発できる！'}</span>` : `<span class="pill">告発まで あと ${Math.max(0, me.total - me.solvedCount)} 問</span>`;
     const status = `<div class="card hunt-status">${head}
-      <div class="hs-row"><div class="hs-n"><b>${me.solvedCount}</b><small>/ ${me.total} 謎</small></div><div class="hs-n"><b>+${coins}</b><small>COIN</small></div><div class="hs-acc">${accLine}</div></div>
+      ${team ? `<div class="hs-team">${myTeam ? `${Z.emblem(myTeam)}<b>${esc(myTeam.name)}</b>` : ''}<span>チーム戦 ・ 解いた謎はチーム全員の ◯</span></div>` : ''}
+      <div class="hs-row"><div class="hs-n"><b>${me.solvedCount}</b><small>/ ${me.total} 謎</small></div><div class="hs-n"><b>+${coins}</b><small>COIN${team ? '（チーム）' : ''}</small></div><div class="hs-acc">${accLine}</div></div>
       <div class="hs-dots">${Array.from({ length: me.total }, (_, i) => `<i class="${(H.puzzles || [])[i] && me.solved[(H.puzzles || [])[i].id] ? 'on' : ''}"></i>`).join('')}</div></div>`;
     if (g.phase !== 'play') {
-      const end = g.phase === 'result' ? '正解は、このあとの映像（Vol.6）で発表！<br>告発が当たった人に COIN が入ります' : '集計中…　正解は、このあとの映像で発表！';
+      const end = g.phase === 'result' ? `正解は、このあとの映像（Vol.6）で発表！<br>告発が当たった${team ? 'チーム' : '人'}に COIN が入ります` : '集計中…　正解は、このあとの映像で発表！';
       return `${status}<div class="card center"><div class="wait-anim">🔒</div><div class="big">捜査終了</div>
-        <p>${me.accused ? `あなたの告発：<b class="gold">${esc(me.accused.value)}</b>${me.accused.order ? `（${me.accused.order}番目）` : ''}` : '告発なし'}</p>
+        <p>${me.accused ? `${team ? 'チームの告発' : 'あなたの告発'}：<b class="gold">${esc(me.accused.value)}</b>${me.accused.order ? `（${me.accused.order}番目）` : ''}` : '告発なし'}</p>
         <p class="muted">${end}</p></div>${huntSolvedList(H, me)}`;
     }
     const banner = H.lastChance
-      ? `<div class="hunt-banner last">⏰ 残りわずか！ 謎が残っていても告発できる（1回だけ）</div>`
+      ? `<div class="hunt-banner last">⏰ 残りわずか！ 謎が残っていても${team ? '代表者が' : ''}告発できる（${team ? 'チームで' : ''}1回だけ）</div>`
       : H.hints ? `<div class="hunt-banner">💡 ヒント ${H.hints} / ${(H.hintAt || []).length} 解禁中（謎のカードの下）</div>` : '';
     const tabs = [['puzzles', `🧩 謎 ${me.solvedCount}/${me.total}`], ['map', '🗺️ 地図'], ['docs', '📁 資料'], ['accuse', me.accused ? '✅ 告発' : me.canAccuse ? '🎯 告発' : '🔒 告発']];
-    const tabBar = `<div class="hunt-tabs">${tabs.map(([k, lb]) => `<button class="${local.huntTab === k ? 'on' : ''}${k === 'accuse' && me.canAccuse && !me.accused ? ' hot' : ''}" data-act="huntTab" data-tab="${k}">${lb}</button>`).join('')}</div>`;
+    const tabBar = `<div class="hunt-tabs">${tabs.map(([k, lb]) => `<button class="${local.huntTab === k ? 'on' : ''}${k === 'accuse' && me.canAccuse && me.canSubmit && !me.accused ? ' hot' : ''}" data-act="huntTab" data-tab="${k}">${lb}</button>`).join('')}</div>`;
     let body = '';
     if (local.huntTab === 'map') body = huntMapCard(H);
     else if (local.huntTab === 'docs') body = docsCard() || '<div class="card center muted">資料はまだありません</div>';
@@ -510,7 +514,7 @@
       const done = me.solved[q.id];
       if (done) {
         return `<div class="card hunt-q solved"><div class="hq-head"><span class="hq-no">謎 ${q.no}</span><b>${esc(q.title)}</b><span class="pill ok">解決 +${q.points}</span></div>
-          <div class="hq-ans">答え：<b>${esc(done.answer)}</b></div>${done.fact ? `<div class="hq-fact">🔎 ${esc(done.fact)}</div>` : ''}</div>`;
+          <div class="hq-ans">答え：<b>${esc(done.answer)}</b>${done.byName ? `<span class="hq-by">（${esc(done.byName)} さんが解いた）</span>` : ''}</div>${done.fact ? `<div class="hq-fact">🔎 ${esc(done.fact)}</div>` : ''}</div>`;
       }
       const tries = me.tries[q.id] || 0;
       return `<div class="card hunt-q"><div class="hq-head"><span class="hq-no">謎 ${q.no}</span><b>${esc(q.title)}</b>${tries ? `<span class="pill red">× ${tries}</span>` : ''}</div>
@@ -524,7 +528,10 @@
           <button class="btn sm" data-act="huntAnswer" data-q="${esc(q.id)}" ${lock ? 'disabled' : ''}>解答</button></div></div>`;
     }).join('');
     const all = me.total && me.solvedCount >= me.total;
-    return `${lock}${all && !me.accused ? '<div class="card center hunt-go"><div class="big">🎉 謎を全部解いた！</div><button class="btn" data-act="huntTab" data-tab="accuse">黒幕を告発する</button></div>' : ''}${cards}`;
+    const go = !all || me.accused ? ''
+      : me.canSubmit ? `<div class="card center hunt-go"><div class="big">🎉 ${me.team ? 'チームで' : ''}謎を全部解いた！</div><button class="btn" data-act="huntTab" data-tab="accuse">黒幕を告発する</button></div>`
+        : `<div class="card center hunt-go"><div class="big">🎉 チームで謎を全部解いた！</div><p>告発は代表の <b class="gold">${esc(me.leaderName || '代表者')}</b> さんが入れます。<br>チームで相談して、黒幕の名前を伝えよう</p></div>`;
+    return `${lock}${go}${cards}`;
   }
   function huntSolvedList(H, me) {
     const rows = (H.puzzles || []).filter((q) => me.solved[q.id]);
@@ -542,20 +549,27 @@
       ${pin ? `<div class="card hunt-pin" id="huntPin"><div class="hq-head"><span class="hq-no">${circled(pin.no)}</span><b>${esc(pin.title)}</b></div><p class="hp-detail">${esc(pin.detail)}</p></div>` : ''}`;
   }
   function huntAccuseCard(g, H, me) {
+    const team = !!me.team;
+    const prize = `当たり +${H.finalPoints || 0} COIN ＋ 早い順のボーナス（${(H.speedBonus || []).join('・')}）`;
     if (me.accused) {
-      return `<div class="card center hunt-accused"><div class="code">ACCUSED</div><div class="wait-anim">🎯</div><div class="big">告発しました</div>
-        <p>あなたの告発：<b class="gold">${esc(me.accused.value)}</b></p>${me.accused.order ? `<p class="big gold">${me.accused.order} 番目</p>` : ''}
+      return `<div class="card center hunt-accused"><div class="code">ACCUSED</div><div class="wait-anim">🎯</div><div class="big">${team ? 'チームで告発しました' : '告発しました'}</div>
+        <p>${team ? 'チームの告発' : 'あなたの告発'}：<b class="gold">${esc(me.accused.value)}</b>${team && me.accused.byName ? `<br><span class="muted">（${esc(me.accused.byName)} さんが入力）</span>` : ''}</p>${me.accused.order ? `<p class="big gold">${me.accused.order} 番目</p>` : ''}
         <p class="muted">正解は、このあとの映像（Vol.6）で発表！<br>当たっていたら +${H.finalPoints || 0} COIN と、早い順のボーナス（${(H.speedBonus || []).join('・')}）</p></div>`;
     }
     if (!me.canAccuse) {
       const left = Math.max(0, me.total - me.solvedCount);
       return `<div class="card center hunt-lockcard"><div class="wait-anim">🔒</div><div class="big">告発はまだできない</div>
-        <p>謎をあと <b class="gold">${left}</b> 問解くと、告発できる。</p>
-        <p class="muted">残り ${Math.round((H.lastChanceSec || 0) / 60)} 分になったら、謎が残っていてもだれでも告発できる。<br>告発は1回だけ。当たり +${H.finalPoints || 0} COIN ＋ 早い順のボーナス（${(H.speedBonus || []).join('・')}）</p></div>`;
+        <p>${team ? 'チームで' : ''}謎をあと <b class="gold">${left}</b> 問解くと、告発できる。</p>
+        <p class="muted">残り ${Math.round((H.lastChanceSec || 0) / 60)} 分になったら、謎が残っていても${team ? '代表者が' : 'だれでも'}告発できる。<br>告発は${team ? 'チームで' : ''}1回だけ。${prize}</p></div>`;
+    }
+    if (!me.canSubmit) {
+      return `<div class="card center hunt-lockcard"><div class="wait-anim">🎯</div><div class="big">告発は代表者が入れます</div>
+        <p>代表の <b class="gold">${esc(me.leaderName || '代表者')}</b> さんのスマホで、黒幕の名前を入れます。<br>チームで相談して、代表者に伝えよう。</p>
+        <p class="muted">告発はチームで1回だけ。${prize}</p></div>`;
     }
     return `<div class="card hunt-accuse"><div class="code">FINAL ACCUSATION</div><h2>黒幕を告発せよ</h2>
       <div class="q-prompt">${esc(H.finalPrompt || '黒幕の名前を入力せよ')}</div>
-      <p class="muted" style="font-size:13px">告発は1回だけ。当たり +${H.finalPoints || 0} COIN ＋ 早い順のボーナス（${(H.speedBonus || []).join('・')}）。答えはこのあとの映像で発表</p>
+      <p class="muted" style="font-size:13px">告発は${team ? 'チームで' : ''}1回だけ。${prize}。答えはこのあとの映像で発表</p>
       <div class="hq-input"><input class="txt" data-q="case_final" value="${esc(local.text.case_final || '')}" placeholder="黒幕の名前" autocomplete="off" enterkeyhint="done">
         <button class="btn sm" data-act="huntAccuse">告発</button></div></div>`;
   }
@@ -757,6 +771,19 @@
         if (prev) flashFx(play.result.correct || play.result.score > 0 ? '◯' : '×', play.result.correct || play.result.score > 0 ? 'ok' : 'ng');
       }
     }
+    // FINAL MISSION（チーム戦）：チームのだれかが謎を解いたら、みんなのスマホにお知らせ
+    if (g && g.mode === 'hunt' && play.hunt && play.hunt.team) {
+      const k = `${g.id}`;
+      const ids = Object.keys(play.hunt.solved || {});
+      if (huntSolvedSeen.key !== k) { huntSolvedSeen.key = k; huntSolvedSeen.ids = new Set(ids); }
+      for (const id of ids) {
+        if (huntSolvedSeen.ids.has(id)) continue;
+        huntSolvedSeen.ids.add(id);
+        const sv = play.hunt.solved[id];
+        const q = ((g.hunt && g.hunt.puzzles) || []).find((x) => x.id === id);
+        if (prev && sv && sv.by && m.me && sv.by !== m.me.id) { Z.toast(`◯ ${sv.byName || 'チームの仲間'} さんが 謎 ${q ? q.no : ''}「${q ? q.title : ''}」を解いた！`, 'ok'); vibrate([40, 30, 40]); }
+      }
+    }
     // 進化
     if (m.partner) {
       if (lastStage !== null && m.partner.stage > lastStage) {
@@ -940,7 +967,9 @@
         if (r.correct) {
           local.text[qId] = '';
           flashFx('◯', 'ok');
-          if (!r.already) Z.toast(r.solved >= r.total ? `正解！ +${r.score} COIN　謎を全部解いた！ 告発しよう` : `正解！ +${r.score} COIN`, 'ok');
+          const hp = (ME && ME.play && ME.play.hunt) || {};
+          if (r.already) Z.toast('この謎は、もうチームのだれかが解いたよ', 'ok');
+          else Z.toast(r.solved >= r.total ? `正解！ +${r.score} COIN　謎を全部解いた！ ${hp.team && !hp.canSubmit ? '代表者に黒幕を伝えよう' : '告発しよう'}` : `正解！ +${r.score} COIN`, 'ok');
           if (r.solved >= r.total) { local.huntTab = 'accuse'; lastKey = ''; }
         } else flashFx('×', 'ng');
         return;
@@ -962,7 +991,7 @@
         closeOverlay();
         if (!r.ok) { Z.toast(r.error, 'error'); return; }
         vibrate([80, 40, 160]);
-        Z.toast(`告発しました（${r.order}番目）。答えは Vol.6 で！`, 'ok');
+        Z.toast(`${(ME && ME.play && ME.play.hunt && ME.play.hunt.team) ? 'チームで' : ''}告発しました（${r.order}番目）。答えは Vol.6 で！`, 'ok');
         lastKey = ''; renderAll();
         return;
       }

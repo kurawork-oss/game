@@ -221,6 +221,64 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(u2.scenes.some((x) => x.gameId === 'g_filex'));
     console.log('✓ 運営が並べ替えたデータ：前の FINAL → 謎解き捜査（1場面）・エンディングは Vol.6 のすぐあと・止まるのはエンディングのあとだけ・資料の文（書きかえたものはそのまま）・Vol.6 修正版・本番の最中は次の起動で');
   }
+  // ---------- 個人戦の FINAL MISSION（前の版）を保存したデータ → チーム戦（12分）に。個人戦で試した記録は消す・本番の捜査中は次の起動で ----------
+  {
+    const OLD = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'case-individual.json'), 'utf8'));
+    const TMPT = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-team-'));
+    const c = seedContent();
+    const ids = [...fs.readFileSync(path.join(__dirname, '..', 'lib', 'store.js'), 'utf8').matchAll(/id: '(20\d\d-\d\d-\d\d-[a-z0-9-]+)'/g)].map((m) => m[1]);
+    c.upgradesApplied = ids.filter((id) => id !== '2026-12-22-final-team');
+    c.games = c.games.map((g) => (g.id === 'g_case' ? { ...OLD.game, bgm: 'my_case.mp3' } : g));
+    const cs = c.scenes.find((x) => x.gameId === 'g_case');
+    cs.duration = OLD.sceneSec;
+    for (const [id, d] of Object.entries(OLD.evidence)) c.evidence.find((e) => e.id === id).detail = d;
+    c.evidence.find((e) => e.id === 'E-05').detail = '運営が書きかえた文';
+    fs.writeFileSync(path.join(TMPT, 'content.json'), JSON.stringify(c));
+    // 前の晩に個人戦で試した記録（一人ずつ）
+    const iCase = c.scenes.indexOf(cs);
+    const oldLive = (extra) => ({ sceneIndex: iCase, sceneStartedAt: Date.now() - 10 * 3600 * 1000, phase: 'result', eventStartedAt: Date.now() - 11 * 3600 * 1000,
+      games: { g_case: { hunt: { p01: { solved: { case_p1: 1 }, history: [{ qId: 'case_p1', value: '20', correct: true, at: 1 }], accused: null } }, answers: {}, results: {}, scoredQs: [] } },
+      ledger: [
+        { id: 'x1', kind: 'p', target: 'p01', amount: 10, reason: '謎', key: 'g:g_case:h:p01:case_p1', gameId: 'g_case', auto: true, at: 1 },
+        { id: 'x2', kind: 'p', target: 'p01', amount: 5, reason: '手動', key: null, gameId: null, auto: false, by: 'admin', at: 2 },
+      ],
+      stamps: { p01: ['g_toy', 'g_case'] }, ...extra });
+    fs.writeFileSync(path.join(TMPT, 'live.json'), JSON.stringify(oldLive({})));
+    const run = () => require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const st = new Store(); process.stdout.write(JSON.stringify({ c: st.content, L: st.live }));`],
+    { env: { ...process.env, DATA_DIR: TMPT, MEDIA_DIR: path.join(TMPT, 'media') }, encoding: 'utf8' });
+    const r = run();
+    assert.strictEqual(r.status, 0, r.stderr);
+    const { c: u, L } = JSON.parse(r.stdout);
+    assert.ok(u.upgradesApplied.includes('2026-12-22-final-team'));
+    const g = u.games.find((x) => x.id === 'g_case');
+    assert.strictEqual(g.scope, 'team', 'チーム戦に');
+    assert.strictEqual(g.teamDraft, 'all');
+    assert.strictEqual(g.timeLimit, 720);
+    assert.deepStrictEqual(g.hunt.speedBonus, [30, 20, 10]);
+    assert.ok(g.questions.some((q) => /いろは歌/.test(q.prompt + q.explanation)), '新しい謎');
+    assert.ok(g.rules.some((x) => x.includes('チーム戦')));
+    assert.strictEqual(g.bgm, 'my_case.mp3', '運営が選んだ曲はそのまま');
+    assert.strictEqual(u.scenes.find((x) => x.gameId === 'g_case').duration, CASE_SCENE_SEC, '場面の長さ 12分の捜査に');
+    const ev = (id) => u.evidence.find((e) => e.id === id).detail;
+    for (const id of ['E-03', 'E-04', 'E-07', 'E-08']) assert.strictEqual(ev(id), FINAL_EVIDENCE.find((e) => e.id === id).detail, `資料 ${id} を新しい謎に合わせる`);
+    assert.strictEqual(ev('E-05'), '運営が書きかえた文', '運営が書きかえた資料はそのまま');
+    assert.ok(!L.games.g_case, '個人戦で試した記録は消す');
+    assert.strictEqual(L.ledger.find((e) => e.id === 'x1').undone, true, '個人戦で入った COIN は取り消し');
+    assert.ok(!L.ledger.find((e) => e.id === 'x2').undone, '手動の調整はそのまま');
+    assert.deepStrictEqual(L.stamps.p01, ['g_toy']);
+    // 本番の途中（FINAL MISSION の捜査中・3時間以内）は当てない → 次の起動で当てる
+    fs.writeFileSync(path.join(TMPT, 'content.json'), JSON.stringify(c));
+    fs.writeFileSync(path.join(TMPT, 'live.json'), JSON.stringify(oldLive({ sceneStartedAt: Date.now() - 60000, phase: 'play', eventStartedAt: Date.now() - 3000000 })));
+    const r2 = run();
+    assert.strictEqual(r2.status, 0, r2.stderr);
+    const { c: u2, L: L2 } = JSON.parse(r2.stdout);
+    assert.ok(!u2.upgradesApplied.includes('2026-12-22-final-team'), '本番の FINAL MISSION の最中は入れ替えない');
+    assert.strictEqual(u2.games.find((x) => x.id === 'g_case').scope, 'individual');
+    assert.ok(L2.games.g_case.hunt.p01, '捜査中の記録はそのまま');
+    console.log('✓ 前の個人戦の FINAL MISSION → チーム戦（12分・新しい謎と資料・運営の曲と書きかえはそのまま・個人戦で試した記録と COIN は取り消し・本番の捜査中は次の起動で）');
+  }
 
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
@@ -394,10 +452,20 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(order.indexOf('g_case') + 1, order.indexOf('s16'), 'FINAL MISSION のあとは Vol.6');
     assert.strictEqual(order.indexOf('s13') + 1, order.indexOf('g_case'), 'Vol.5 のあとが FINAL MISSION');
     assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_case').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_case').duration, CASE_SCENE_SEC, 'FINAL は説明30秒＋捜査10分＋集計');
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_case').duration, CASE_SCENE_SEC, 'FINAL は説明30秒＋捜査12分＋集計');
     assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_case').bgm, 'bgm_detective.mp3');
-    assert.ok(C().evidence.find((e) => e.id === 'E-07').detail.includes('申請者メモ（暗号）'), '監査ログに暗号のメモ');
-    assert.ok(C().evidence.find((e) => e.id === 'E-08').detail.includes('ぼくから報告します。'), '音声記録の文字起こし');
+    assert.ok(C().evidence.find((e) => e.id === 'E-07').detail.includes('申請者メモ：のいにくにみくらとにに'), '監査ログに暗号のメモ（かな入力）');
+    assert.ok(C().evidence.find((e) => e.id === 'E-07').detail.includes('モールス信号'), '監査ログの番号はモールス信号');
+    assert.ok(C().evidence.find((e) => e.id === 'E-08').detail.includes('いろは歌'), '音声記録の最後に「いろは歌」の番号');
+    // FINAL MISSION はチーム戦（12分・調べないと解けない謎）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-final-team'));
+    const cg = C().games.find((g) => g.id === 'g_case');
+    assert.strictEqual(cg.scope, 'team', 'FINAL はチーム戦');
+    assert.strictEqual(cg.teamDraft, 'all');
+    assert.strictEqual(cg.timeLimit, 720, '捜査12分');
+    assert.deepStrictEqual(cg.hunt.speedBonus, [30, 20, 10]);
+    assert.ok(cg.rules.some((x) => x.includes('チーム戦')), cg.rules.join(' / '));
+    assert.ok(cg.questions.some((q) => /いろは歌/.test(q.prompt + q.explanation)), '新しい謎');
     // Vol.1 からエンディングまで止まらない：エンディングは Vol.6 のすぐあと → 部隊ランキング（運営がスタート）→ WANTED → 表彰
     assert.ok(C().upgradesApplied.includes('2026-12-22-ending-nonstop'));
     assert.deepStrictEqual(order.slice(order.indexOf('g_case')), ['g_case', 's16', 's20', 's18', 's17', 's19'], order.join(','));

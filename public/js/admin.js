@@ -596,12 +596,14 @@
     } else if (g.mode === 'hunt') {
       const H = d.hunt || {};
       const puzzles = qs.filter((q) => !q.final);
-      const rows = subjects.map((pid) => [pid, H[pid] || { solved: [], wrong: 0, accused: null }])
+      const isTeam = g.scope === 'team';
+      const rows = subjects.map((sid) => [sid, H[sid] || { solved: [], by: {}, wrong: 0, accused: null }])
         .sort((a, b) => (a[1].accused ? a[1].accused.order || 99 : 99) - (b[1].accused ? b[1].accused.order || 99 : 99) || b[1].solved.length - a[1].solved.length);
-      body += `<div class="box scroll"><table class="t"><tr><th>参加者</th>${puzzles.map((q, i) => `<th title="${esc(q.title || '')}">謎${i + 1}</th>`).join('')}<th>×</th><th>告発</th></tr>
-        ${rows.map(([pid, r]) => `<tr><td>${esc((person(pid) || {}).name || pid)}</td>${puzzles.map((q) => `<td>${r.solved.includes(q.id) ? '<span class="tag ok">◯</span>' : '<span class="muted">-</span>'}</td>`).join('')}
-          <td class="mono">${r.wrong || 0}</td><td>${r.accused ? `${r.accused.order ? `<b>#${r.accused.order}</b> ` : ''}<span class="${maskCls}">${esc(r.accused.value)}</span>${showAnswers ? (r.accused.correct ? ' <span class="tag ok">当たり</span>' : ' <span class="tag ng">はずれ</span>') : ''}${r.accused.mode === 'last' ? ' <span class="muted">（残りわずか）</span>' : ''}` : '<span class="muted">-</span>'}</td></tr>`).join('')}</table>
-        <div class="muted" style="font-size:11px;margin-top:6px">謎は1つ ${puzzles[0] ? Number(puzzles[0].points) || 0 : 0} COIN（その場で入る）。告発の当たり外れと早さボーナスは、次の映像（Vol.6）に進んだときに入ります（「正解を表示」で当たり・はずれが見えます）</div></div>`;
+      const who = (pid) => esc(((person(pid) || {}).name || '').split(/[\s　]/)[0]);
+      body += `<div class="box scroll"><table class="t"><tr><th>${isTeam ? 'チーム' : '参加者'}</th>${puzzles.map((q, i) => `<th title="${esc(q.title || '')}">謎${i + 1}</th>`).join('')}<th>×</th><th>告発</th></tr>
+        ${rows.map(([sid, r]) => `<tr><td>${esc(subjName(g, sid))}</td>${puzzles.map((q) => `<td>${r.solved.includes(q.id) ? `<span class="tag ok">◯</span>${isTeam && r.by && r.by[q.id] ? `<br><span class="muted" style="font-size:11px">${who(r.by[q.id])}</span>` : ''}` : '<span class="muted">-</span>'}</td>`).join('')}
+          <td class="mono">${r.wrong || 0}</td><td>${r.accused ? `${r.accused.order ? `<b>#${r.accused.order}</b> ` : ''}<span class="${maskCls}">${esc(r.accused.value)}</span>${showAnswers ? (r.accused.correct ? ' <span class="tag ok">当たり</span>' : ' <span class="tag ng">はずれ</span>') : ''}${r.accused.mode === 'last' ? ' <span class="muted">（残りわずか）</span>' : ''}${isTeam && r.accused.by ? `<br><span class="muted" style="font-size:11px">入力：${who(r.accused.by)}</span>` : ''}` : '<span class="muted">-</span>'}</td></tr>`).join('')}</table>
+        <div class="muted" style="font-size:11px;margin-top:6px">謎は1つ ${puzzles[0] ? Number(puzzles[0].points) || 0 : 0} COIN（その場で入る${isTeam ? '・チーム全員に' : ''}）。${isTeam ? 'チームのだれが解いてもよく、告発は代表者がチームで1回。' : ''}告発の当たり外れと早さボーナスは、次の映像（Vol.6）に進んだときに入ります（「正解を表示」で当たり・はずれが見えます）</div></div>`;
     } else if (g.mode === 'rush') {
       const rows = Object.entries(d.rush).sort((a, b) => b[1].correct - a[1].correct);
       body += `<div class="box scroll"><table class="t"><tr><th>参加者</th><th>正解</th><th>回答</th><th>状態</th></tr>

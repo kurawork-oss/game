@@ -659,6 +659,18 @@ span.vs-emblem { display: block; background: var(--team); }
 .hb-row .dots i.on { background: var(--gold-grad, #d6b46a); border-color: var(--gold-hi); box-shadow: 0 0 8px rgba(214,180,106,.6); }
 .hb-row .ac { margin-left: auto; font-family: var(--mono); font-size: 18px; color: var(--ink); background: var(--gold-grad, #d6b46a); border-radius: 999px; padding: 0 12px; }
 .hb-row.all .nm { color: var(--gold-hi); }
+/* チーム戦：チームごとの大きな行（謎1〜6の丸と告発の順番） */
+.hb-team.big { padding: 10px 12px 12px; margin-bottom: 12px; border: 1px solid rgba(214,180,106,.22); border-radius: 14px; background: rgba(0,0,0,.18); }
+.hb-team.big .hb-th { font-size: 30px; border-bottom: none; margin-bottom: 8px; }
+.hb-team.big .hb-th .emblem { width: 46px; height: 46px; }
+.hb-team.big .hb-th .tn { flex: 1; }
+.hb-team.big .hb-th .ac { font-family: var(--mono); font-size: 22px; color: var(--ink); background: var(--gold-grad, #d6b46a); border-radius: 999px; padding: 2px 14px; }
+.hb-team.big .hb-th .al { font-size: 20px; color: var(--gold-hi); }
+.hb-team.big .hb-th .ct { font-family: var(--mono); font-size: 24px; color: var(--muted, #b7a585); }
+.hb-team.big .hb-dots { display: flex; gap: 10px; }
+.hb-team.big .hb-dots i { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-family: var(--mono); font-size: 20px; font-weight: 800; color: rgba(214,180,106,.6); border: 2px solid rgba(214,180,106,.45); background: rgba(214,180,106,.06); }
+.hb-team.big .hb-dots i.on { background: var(--gold-grad, #d6b46a); border-color: var(--gold-hi); color: var(--ink); box-shadow: 0 0 12px rgba(214,180,106,.6); }
+.hb-team.big.all { border-color: var(--gold-hi); box-shadow: 0 0 18px rgba(214,180,106,.35); }
 .hunt-done { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; }
 .hunt-done .hd-puzzles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px; margin: 10px 0; }
 .hunt-done .hd-q { padding: 14px 22px; border-radius: 16px; border: 1.5px solid rgba(214,180,106,.5); background: rgba(14,12,8,.8); display: flex; flex-direction: column; gap: 4px; min-width: 380px; }
