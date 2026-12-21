@@ -9,6 +9,8 @@ media/*
 !media/hayato.png
 !media/chara-*.png
 !media/member-p*.webp
+# MISSION 04 のポケモン画像（運営が用意したもの）
+!media/pk_*.webp
 .DS_Store
 *.log
 bin/

@@ -17,7 +17,7 @@
   let lastKey = '';
   let tokenInvalid = false;
   let busy = false;
-  const local = { sel: {}, text: {} };
+  const local = { sel: {}, text: {}, grid: {} };
   const seenNotes = new Set();
   let notesInit = false;
   let unread = 0;
@@ -71,6 +71,9 @@
   // ---------------------------------------------------------
   function renderAll() {
     if (!V) return;
+    // 盤面うめのプルダウンを選んでいる最中は描き直さない（選んでいる途中で閉じてしまうため）。選び終わったら描き直す
+    const fa = document.activeElement;
+    if (fa && fa.classList && fa.classList.contains('gsel') && V.game && V.game.phase === 'question') return;
     if (!ME) {
       $('#app').classList.add('hidden');
       $('#login').classList.remove('hidden');
@@ -120,7 +123,7 @@
       <div class="login-sub">エージェント登録 ― 自分の名前をタップ</div>
       ${tokenInvalid ? '<div class="card center" style="border-color:var(--danger)">QRコードが無効です。名前を選んでログインしてください。</div>' : ''}
       ${V.teams.map((t) => `<div class="card"><div class="t-head" style="margin-bottom:10px">${Z.emblem(t)}<div><div class="t-nm">${esc(t.name)}</div><div class="t-un">${esc(t.unit || '')}</div></div></div>
-        ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
+        ${V.participants.filter((p) => p.teamId === t.id && p.phone !== false).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
       </div>`).join('')}`;
     if ($('#login')._h !== html) { $('#login').innerHTML = html; $('#login')._h = html; }
   }
@@ -201,6 +204,7 @@
   const navigatorCard = (ch, text) => (text ? `<div class="card" style="display:flex;gap:12px;align-items:center">${Z.character(ch)}<div><b class="code">${esc(ch ? ch.name : 'SYSTEM')}</b><div style="margin-top:4px;line-height:1.5">${esc(text)}</div></div></div>` : '');
 
   function gameView(g) {
+    if (['intro', 'memory'].includes(g.phase)) local.grid = {};
     const head = `<div class="code">${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム戦' : '個人戦'}</div><h2 style="margin:4px 0 0">${esc(g.title)}</h2>`;
     if (g.phase === 'intro') {
       return `<div class="card">${head}<p class="muted" style="margin:4px 0 12px">${esc(g.subtitle || '')}</p><ol class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${refLine(g)}</div>
@@ -214,9 +218,9 @@
         const setNo = g.sets ? `SET ${g.sets.index + 1} / ${g.sets.count}` : '';
         if (!g.memory.onPhones) return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの盤面を<br>覚えろ！</div><p class="muted">${setNo}</p></div>`;
         const cols = Math.max(1, ...g.memory.grid.map((r) => r.length));
-        return `<div class="card">${head}<p class="big" style="margin:6px 0">盤面を記憶せよ！ <span class="code">${setNo}</span></p>
-          <div class="board-grid" style="grid-template-columns:repeat(${cols},1fr)">${g.memory.grid.flat().map((n) => `<div class="bc">${esc(n)}</div>`).join('')}</div>
-          <p class="muted" style="font-size:12px">名前と場所を覚えよう。消えたら10問（各10秒）</p></div>`;
+        return `<div class="card">${head}<p class="big" style="margin:6px 0">盤面を記憶せよ！ <span class="code">${setNo}</span>${g.sets && g.sets.label ? ` <span class="pill gold">${esc(g.sets.label)}</span>` : ''}</p>
+          <div class="board-grid ${hasImgs(g) ? 'has-img' : ''} ${cols <= 4 ? 'big' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${g.memory.grid.flat().map((n) => `<div class="bc">${nameImg(g, n)}<span>${esc(n)}</span></div>`).join('')}</div>
+          <p class="muted" style="font-size:12px">${esc(g.memory.note || '名前と場所を覚えよう。消えたら10問（各10秒）')}</p></div>`;
       }
       if (g.memory && g.memory.onPhones) {
         return `<div class="card">${head}<p class="big">図鑑を記憶せよ！</p><div class="dex-grid">${(g.memory.monsterIds || []).map(M).filter(Boolean).map((m) => `<div class="dex-cell"><div class="pic">${Z.monsterSVG(m)}</div>${esc(m.name)}<br><span class="muted">${esc(m.type)}・${esc(m.colorName || '')}</span></div>`).join('')}</div></div>`;
@@ -228,10 +232,17 @@
     if (play.noDivision && g.phase !== 'result') return `<div class="card center">${head}<div class="wait-anim">⚠️</div><div class="big">事業部が未設定です</div><p class="muted">あなたのチームの事業部（CR／アライアンス）が登録されていません。運営スタッフに伝えてください。</p></div>`;
     if (g.phase === 'review') return reviewView(g, play, head);
     if (g.phase === 'result' && play.sitOut) return `<div class="card center">${head}<div class="wait-anim">📣</div><div class="big">応援ありがとう！</div><p class="muted">結果はスクリーンで発表中</p></div>`;
+    if (g.phase === 'result' && g.secretAnswer) {
+      const a = play.answer;
+      return `<div class="card center">${head}<div class="result-box"><div class="code">ANSWER LOCKED</div>
+        <div class="big">${a ? '回答を受け付けました' : '回答なし'}</div>${a ? `<p>あなたの答え：<b class="gold">${esc(a.value)}</b></p>` : ''}
+        <p class="muted">正解は、このあとの映像で発表！<br>正解した人には COIN が入ります</p></div></div>`;
+    }
     if (g.phase === 'result') {
       const sm = play.summary || {};
       return `<div class="card center">${head}<div class="result-box"><div class="code">MISSION RESULT</div>
-        <div class="gain">+${sm.coins || 0} COIN</div><p class="big">${sm.rank ? `${sm.rank}位 <span class="muted" style="font-size:16px">/ ${sm.total}${g.scope === 'team' ? 'チーム' : '人'}</span>` : '-'}</p></div>
+        <div class="gain">+${sm.coins || 0} COIN</div><p class="big">${sm.rank ? `${sm.rank}位 <span class="muted" style="font-size:16px">/ ${sm.total}${g.scope === 'team' ? 'チーム' : '人'}</span>` : '-'}</p>
+        ${sm.bonus ? `<p class="muted" style="margin:0">（${sm.rank}位ボーナス +${sm.bonus} COIN をふくむ）</p>` : ''}</div>
         ${refLine(g)}</div>
         ${(g.unlockEvidence || []).length ? evidenceCard(false, g.unlockEvidence) : ''}`;
     }
@@ -261,18 +272,55 @@
   const divisionNote = (g) => (g.divisional && ME.play && ME.play.division ? `<div class="card center"><span class="pill">${esc(divName(ME.play.division))} の問題が出ます</span></div>` : '');
 
   // ---- 記憶ゲームの答え合わせ（セットの10問） ----
+  // MISSION 04：名前ごとの画像（運営画面で入れたときだけ）
+  const hasImgs = (g) => !!(g && g.images && Object.keys(g.images).length);
+  const nameImg = (g, n, cls = '') => (g && g.images && g.images[n] ? `<img class="${cls}" src="${esc(g.images[n])}" alt="" loading="eager">` : '');
   function reviewView(g, play, head) {
     const mine = {};
     for (const r of play.review || []) mine[r.qId] = r;
+    const gq = (g.review || []).find((q) => q.type === 'grid');
+    if (gq) return gridReview(g, gq, mine[gq.id] || {}, head);
     const ok = (play.review || []).filter((r) => r.correct).length;
     const rows = (g.review || []).map((q, i) => {
       const r = mine[q.id] || {};
       const pick = r.value != null ? `${Z.letter(r.value)}. ${(q.options[r.value] || {}).text || ''}` : '未回答';
       return `<div class="rv"><span class="mk ${r.correct ? 'ok' : 'ng'}">${r.correct ? '◯' : '×'}</span><div class="rv-b"><div class="rv-q">Q${i + 1} ${esc(q.prompt)}</div>
-        <div class="rv-a">正解：${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}${r.correct ? '' : `<br><span class="muted">あなた：${esc(pick)}</span>`}</div></div>${r.score ? `<span class="pill ok">+${r.score}</span>` : ''}</div>`;
+        <div class="rv-a">${nameImg(g, (q.options[q.answer] || {}).text, 'rv-img')}正解：${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}${r.correct ? '' : `<br><span class="muted">あなた：${esc(pick)}</span>`}</div></div>${r.score ? `<span class="pill ok">+${r.score}</span>` : ''}</div>`;
     }).join('');
     return `<div class="card">${head}<div class="code" style="margin-top:6px">答え合わせ ・ SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</div>
       <p class="big" style="margin:6px 0">${ok} / ${(g.review || []).length} 問 正解</p>${rows}</div>`;
+  }
+
+  // ---- 盤面うめ（MISSION 04 SET 3）：マスをタップ → プルダウンで名前を選ぶ。締切までは何度でも置き直せる ----
+  function gridVals(q, play) {
+    const saved = play.answer && Array.isArray(play.answer.value) ? play.answer.value : [];
+    if (!local.grid[q.id] || local.grid[q.id].length !== q.cells) local.grid[q.id] = Array.from({ length: q.cells }, (_, i) => saved[i] || '');
+    return local.grid[q.id];
+  }
+  function gridView(g, q, play, qhead) {
+    const vals = gridVals(q, play);
+    const open = g.phase === 'question';
+    const filled = vals.filter(Boolean).length;
+    const used = new Map();
+    vals.forEach((v) => { if (v) used.set(v, (used.get(v) || 0) + 1); });
+    const names = q.names || [];
+    const cells = vals.map((v, i) => {
+      const sel = open ? `<select class="gsel" data-cell="${i}" data-q="${esc(q.id)}" aria-label="${i + 1}マス目"><option value="">（空ける）</option>${names.map((n) => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${used.has(n) && n !== v ? '✓ ' : ''}${esc(n)}</option>`).join('')}</select>` : '';
+      return `<div class="bc gc ${v ? 'on' : ''} ${v && used.get(v) > 1 ? 'dup' : ''}">${v ? nameImg(g, v) : ''}<span>${v ? esc(v) : `<i>${i + 1}</i>`}</span>${sel}</div>`;
+    }).join('');
+    return `<div class="card">${qhead}
+      <div class="fill-head"><b>${filled}</b> / ${q.cells} マス<span class="muted"> ・ 1マス ${q.points} COIN</span></div>
+      <div class="board-grid fill ${hasImgs(g) ? 'has-img' : ''}" style="grid-template-columns:repeat(${q.cols || 6},1fr)">${cells}</div>
+      <p class="muted center" style="font-size:12px;margin:6px 0 0">${open ? 'マスをタップ → ポケモンを選ぶ（✓ はもう置いたポケモン）。<br>時間になるまで、何度でも置き直せます' : '締切！ 答え合わせを待て…'}</p></div>`;
+  }
+  function gridReview(g, q, r, head) {
+    const val = Array.isArray(r.value) ? r.value : [];
+    const hits = new Set(r.hits || []);
+    const cells = (q.answer || []).map((a, i) => `<div class="bc gc rvc ${hits.has(i) ? 'ok' : 'ng'}">${nameImg(g, a)}<span>${esc(a)}</span>${hits.has(i) ? '' : `<small>${val[i] ? esc(val[i]) : '空き'}</small>`}</div>`).join('');
+    return `<div class="card">${head}<div class="code" style="margin-top:6px">答え合わせ ・ SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</div>
+      <p class="big" style="margin:6px 0">${hits.size} / ${q.cells} マス 正解 ${r.score ? `<span class="pill ok">+${r.score} COIN</span>` : ''}</p>
+      <div class="board-grid fill rv-board ${hasImgs(g) ? 'has-img' : ''}" style="grid-template-columns:repeat(${q.cols || 6},1fr)">${cells}</div>
+      <p class="muted" style="font-size:12px">緑＝正解。赤のマスの小さい字は、あなたが置いたポケモン</p></div>`;
   }
 
   // ---- host（1問ずつ） ----
@@ -281,7 +329,9 @@
     if (!q) return waitCard('次の問題を待っています', '');
     const reveal = ['reveal', 'result'].includes(g.phase);
     const qno = g.sets && g.sets.qInSet ? `SET ${g.sets.index + 1}/${g.sets.count} ・ Q${g.sets.qInSet} / ${g.sets.size}` : `Q${g.qIndex + 1} / ${g.questionCount}`;
-    const qhead = `<div class="code">${qno}${q.points ? ` ・ ${q.points} COIN` : ''}</div><div class="q-prompt">${esc(q.prompt)}</div>`;
+    const qhead = `<div class="code">${qno}${q.points ? ` ・ ${q.points}${q.type === 'grid' ? ' COIN／マス' : ' COIN'}` : ''}</div><div class="q-prompt">${esc(q.prompt)}</div>${q.clue ? `<div class="clue"><div class="clue-h">🔎 手がかり</div>${esc(q.clue)}</div>` : ''}`;
+    const docs = g.showEvidence ? docsCard() : '';
+    if (q.type === 'grid') return gridView(g, q, play, qhead);
     if (play.kidCard && !reveal) {
       const k = play.kidCard;
       return `<div class="kid-card"><div class="kc-label">🤫 子供エージェントだけのひみつ</div>${k.imageUrl ? `<img src="${esc(k.imageUrl)}" alt="">` : ''}
@@ -296,24 +346,29 @@
         ${r.score ? `<div class="gain">+${r.score} COIN</div>` : ''}
         ${mon ? `<div class="capture"><div class="pic">${Z.monsterSVG(mon)}</div><div class="big">${esc(mon.name)} を捕獲した！</div></div>` : ''}</div>
         ${optionsHTML(q, { answer: q.answer, chosen: play.answer ? play.answer.value : null, disabled: true })}
-        ${q.explanation ? `<p class="muted" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>`;
+        ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>${docs}`;
     }
     const answered = play.answer;
+    if (q.type === 'text' && (answered || g.phase === 'closed')) {
+      return `<div class="card">${qhead}<div class="locked" style="margin-top:12px">${answered ? `回答しました！<br><span class="gold" style="font-size:22px">${esc(answered.value)}</span>` : '締切！'}<br>
+        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div></div>`;
+    }
     if (answered || g.phase === 'closed') {
       const val = answered ? answered.value : null;
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
-        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>`;
+        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>${docs}`;
     }
     if (g.scope === 'team' && play.watchOnly) {
       const d = play.draft;
       const opts = q.type === 'choice' ? optionsHTML(q, { chosen: d ? d.value : null, disabled: true }) : '';
       // 「見るだけ」の案内は選択肢の上に出す（下にあると画面の外になり、押しても反応しないように見えるため）
       return `<div class="card">${leaderLine(play)}${qhead}${opts}
-        ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}</div>`;
+        ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}</div>${docs}`;
     }
     if (q.type === 'text') {
-      return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
-        <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div></div>`;
+      return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="名前を入力" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+        <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div>
+        <p class="muted center" style="font-size:13px;margin:8px 0 0">決定できるのは1回だけ。ひらがな・カタカナ・英字どれでもOK</p></div>${docs}`;
     }
     if (g.scope === 'team') {
       const d = play.draft;
@@ -321,7 +376,7 @@
       const who = d && d.by ? (P(d.by) || {}).name : '';
       return `<div class="card">${qhead}${optionsHTML(q, { chosen, act: 'draft' })}
         <div class="draft-by">${d ? `選択中：<b>${Z.letter(chosen)}</b>（${esc(who)}）チームで相談しよう` : 'チームで相談して選ぼう（選択はチーム全員に共有）'}</div>
-        ${ME.canSubmit ? `<button class="btn" data-act="submit" ${chosen == null ? 'disabled' : ''}>チームの答えとして確定</button>` : '<div class="muted center">確定はチーム代表者が行います</div>'}</div>`;
+        ${ME.canSubmit ? `<button class="btn" data-act="submit" ${chosen == null ? 'disabled' : ''}>チームの答えとして確定</button>` : '<div class="muted center">確定はチーム代表者が行います</div>'}</div>${docs}`;
     }
     // 自動進行の個人戦（記憶ゲーム）：選んだ時点で回答
     if (g.autoAdvance && q.type === 'choice') {
@@ -334,10 +389,28 @@
 
   function optionsHTML(q, { chosen = null, answer = null, disabled = false, act = '', qid = '' } = {}) {
     const many = q.options.length > 4;
+    const im = (V && V.game && V.game.images) || {};
     return `<div class="opts ${many ? 'grid2' : ''}">${q.options.map((o, i) => {
+      const src = o.image || im[o.text] || '';
       const cls = [Number(chosen) === i && chosen !== null ? 'sel' : '', answer !== null && Number(answer) === i ? 'correct' : '', answer !== null && Number(chosen) === i && Number(answer) !== i ? 'wrong' : ''].join(' ');
-      return `<button class="opt ${cls}" ${disabled ? 'disabled' : `data-act="${act}" data-i="${i}" data-q="${esc(qid || q.id)}"`}><span class="l">${Z.letter(i)}</span>${o.image ? `<img src="${esc(o.image)}" alt="">` : ''}<span>${esc(o.text)}</span></button>`;
+      return `<button class="opt ${cls}" ${disabled ? 'disabled' : `data-act="${act}" data-i="${i}" data-q="${esc(qid || q.id)}"`}><span class="l">${Z.letter(i)}</span>${src ? `<img src="${esc(src)}" alt="">` : ''}<span>${esc(o.text)}</span></button>`;
     }).join('')}</div>`;
+  }
+
+  // ---- 捜査資料（FINAL MISSION）：1点ずつ開ける。開いた資料は画面が更新されても開いたまま ----
+  const openDocs = new Set();
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d || !d.dataset || !d.dataset.doc) return;
+    if (d.open) openDocs.add(d.dataset.doc); else openDocs.delete(d.dataset.doc);
+  }, true);
+  const docNo = (id) => String(id || '').replace(/^E-/, '');
+  function docsCard() {
+    const list = V.evidence || [];
+    if (!list.length) return '';
+    return `<div class="card docs"><h3>📁 捜査資料 ${list.length} / ${V.evidenceIds.length}</h3><p class="muted" style="font-size:13px;margin:0 0 6px">タップで開く。チームで手分けして読もう</p>
+      ${list.map((e) => `<details class="doc" data-doc="${esc(e.id)}"${openDocs.has(e.id) ? ' open' : ''}><summary><span class="no">${esc(docNo(e.id))}</span>${esc(e.title)}</summary>
+        <div class="ev">${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p></div></details>`).join('')}</div>`;
   }
 
   // ---- sheet（まとめて回答） ----
@@ -352,9 +425,7 @@
     if ((g.suspects || []).length) {
       parts.push(`<div class="card"><h3>SUSPECTS</h3><div class="suspects">${g.suspects.map(C).filter(Boolean).map((c) => `<div>${Z.character(c)}<div>${esc(c.name)}</div><small class="muted">${esc(c.role || '')}</small></div>`).join('')}</div></div>`);
     }
-    if (g.showEvidence) {
-      parts.push(`<details class="evid"><summary>📁 証拠ファイルを見る（${V.evidence.length}/${V.evidenceIds.length}）</summary>${V.evidence.map((e) => `<div class="ev"><b>${esc(e.id)}</b><strong>${esc(e.title)}</strong>${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p><p style="color:#6b5a3a">入手：${esc(e.source || '')}</p></div>`).join('')}</details>`);
-    }
+    if (g.showEvidence) parts.push(docsCard());
     const qhtml = qs.map((q, i) => {
       const revealed = q.answer !== undefined;
       const draft = play.drafts && play.drafts[q.id];
@@ -363,15 +434,17 @@
       const res = results[q.id];
       let body;
       if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res, edit ? tapLockOf(play, q.id) : null, edit ? play.tapCooldownSec : 0);
-      else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
+      else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
       else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !edit, act: 'draft' });
       return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
         ${revealed && res ? `<div class="center" style="margin-top:6px"><span class="pill ${res.score > 0 ? 'ok' : 'red'}">${res.score > 0 ? `◯ +${res.score} COIN` : '× 0 COIN'}</span></div>` : ''}
         ${draft && edit && g.scope === 'team' && q.type !== 'tap' && draft.by && draft.by !== ME.me.id ? `<div class="draft-by">最終更新：${esc((P(draft.by) || {}).name || '')}</div>` : ''}</div>`;
     }).join('');
     const allTap = g.scope === 'team' && qs.some((q) => q.type === 'tap') && !watch;
-    const topNote = watch && open ? leaderLine(play)
-      : allTap && open ? '<p class="muted" style="font-size:13px;margin:6px 0">チームのみんなが付けた丸は、全員のスマホにすぐ出ます（色で誰の丸か分かります）</p>'
+    const rb = (g.rankBonus || []).filter((n) => n > 0);
+    const rankNote = rb.length && open ? `<p class="pill gold" style="display:block;font-size:12px;margin:6px 0;line-height:1.5">🏁 チーム順位ボーナス ${rb.map((n, i) => `${i + 1}位 +${n}`).join('・')}<br>見つけた数が同じなら、先に提出したチームが上！</p>` : '';
+    const topNote = watch && open ? leaderLine(play) + rankNote
+      : allTap && open ? rankNote + '<p class="muted" style="font-size:13px;margin:6px 0">チームのみんなが付けた丸は、全員のスマホにすぐ出ます（色で誰の丸か分かります）</p>'
         : g.scope === 'team' && open ? '<p class="muted" style="font-size:13px">選んだ答えはチーム全員のスマホにリアルタイムで表示されます</p>' : '';
     const submitLine = !open ? '' : watch ? leaderLine(play)
       : g.scope === 'team' && !play.canSubmit && play.canSubmit !== undefined ? `<div class="watch-only">📱 提出は代表の <b>${esc(play.leaderName || '代表者')}</b> さんが行います<br><span>丸はみんなで付けられます。見つけたらどんどんタップ！（時間切れのときは、その時点の丸で自動提出）</span></div>`
@@ -633,7 +706,12 @@
         if (q.type === 'text') value = local.text[q.id] || '';
         else if (g.scope === 'team') value = play.draft ? play.draft.value : null;
         else value = local.sel[q.id];
-        if (value === null || value === undefined || value === '') return Z.toast('答えを選んでください', 'error');
+        if (value === null || value === undefined || String(value).trim() === '') return Z.toast(q.type === 'text' ? '答えを入力してください' : '答えを選んでください', 'error');
+        if (q.type === 'text') {
+          openOverlay(`<div class="center"><p class="muted">この答えで決定しますか？</p><p class="big gold" style="word-break:break-all">${esc(value)}</p><p class="muted">決定後は変更できません</p>
+            <button class="btn" data-act="submitTextOk">決定する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+          return;
+        }
         busy = true;
         const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value });
         busy = false;
@@ -646,6 +724,16 @@
         const missing = qs.filter((q) => !(play.drafts && play.drafts[q.id] && play.drafts[q.id].value !== null && !(Array.isArray(play.drafts[q.id].value) && !play.drafts[q.id].value.length))).length;
         openOverlay(`<div class="center"><p class="big">回答を提出しますか？</p>${missing ? `<p style="color:var(--danger)">未回答が ${missing} 問あります</p>` : ''}<p class="muted">提出後は変更できません</p>
           <button class="btn" data-act="sheetSubmitOk">提出する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+        return;
+      }
+      case 'submitTextOk': {
+        closeOverlay();
+        const q = g && g.question;
+        if (!q || busy) return;
+        busy = true;
+        const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value: local.text[q.id] || '' });
+        busy = false;
+        if (!r.ok) Z.toast(r.error, 'error'); else { vibrate(60); Z.toast('回答しました！', 'ok'); }
         return;
       }
       case 'sheetSubmitOk': {
@@ -696,6 +784,25 @@
     other.scrollTop = el.scrollTop;
     requestAnimationFrame(() => { syncing = false; });
   }, true);
+
+  // 盤面うめ：選んだらすぐ保存（盤面ごと送る）
+  document.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (!el.classList || !el.classList.contains('gsel')) return;
+    const g = V && V.game;
+    const q = g && g.question;
+    if (!q || q.id !== el.dataset.q || !local.grid[q.id]) return;
+    local.grid[q.id][Number(el.dataset.cell)] = el.value;
+    el.blur();
+    lastKey = '';
+    renderAll();
+    vibrate(20);
+    const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value: local.grid[q.id].slice() });
+    if (!r.ok) Z.toast(r.error, 'error');
+  });
+  document.addEventListener('focusout', (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains('gsel')) setTimeout(() => { lastKey = ''; renderAll(); }, 0);
+  });
 
   document.addEventListener('input', (e) => {
     const el = e.target;

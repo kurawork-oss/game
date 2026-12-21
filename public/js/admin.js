@@ -34,7 +34,7 @@
     return g.questions.filter((q) => !q.spare).length;
   };
   const MODE_LABEL = { host: '1問ずつ（運営が進行）', sheet: 'まとめて回答（全問表示・提出）', rush: 'スピード回答（個人が連続回答）' };
-  const QTYPE_LABEL = { choice: '選択式（4択・10択など）', tap: '画像タップ（間違い探し）', text: '文字入力' };
+  const QTYPE_LABEL = { choice: '選択式（4択・10択など）', tap: '画像タップ（間違い探し）', text: '文字入力', grid: '盤面うめ（覚えた盤面のマスを埋める）' };
 
   // ---------------------------------------------------------
   // ユーティリティ
@@ -411,7 +411,8 @@
     if (!sc || sc.type !== 'lobby' || L.eventStartedAt) return '';
     const have = new Set(MEDIA.map((m) => m.file));
     const people = C.participants;
-    const competing = people.filter((p) => p.competing !== false);
+    // スマホでログインする人：競技対象の大人（「子供もスマホを使う」が ON なら子供も）
+    const competing = people.filter((p) => p.competing !== false && (p.role !== 'child' || C.meta.childrenPhones === true));
     const sample = people.some((p) => /^(エージェント|ジュニア|ベビー)[A-Z]\d+$/.test(p.name));
     const adults = people.filter((p) => p.role !== 'child');
     const photos = people.filter((p) => p.photo && have.has(p.photo)).length;
@@ -547,6 +548,7 @@
       if (v === undefined || v === null) return '—';
       if (q.type === 'choice') return `${Z.letter(v)}. ${(q.options[v] || {}).text || ''}`;
       if (q.type === 'tap') return `マーク ${v.length}`;
+      if (q.type === 'grid') return `${(Array.isArray(v) ? v : []).filter(Boolean).length}マス置いた`;
       return String(v);
     };
     const proxySelect = (q, sid, cur) => (q.type === 'choice'
@@ -583,7 +585,8 @@
               const res = d.results[sid] && d.results[sid][q.id];
               const val = a ? a.value : dr ? dr.value : undefined;
               const mark = res ? (res.score > 0 ? '<span class="tag ok">◯</span>' : '<span class="tag ng">×</span>') : '';
-              const label = q.type === 'choice' && val != null ? Z.letter(val) : q.type === 'tap' && val ? `${(res && res.hits) ? res.hits.length + '/' : ''}${val.length}` : (val || '—');
+              const label = q.type === 'choice' && val != null ? Z.letter(val) : q.type === 'tap' && val ? `${(res && res.hits) ? res.hits.length + '/' : ''}${val.length}`
+                : q.type === 'grid' && Array.isArray(val) ? `${(res && res.hits) ? res.hits.length + '/' : ''}${val.filter(Boolean).length}マス` : (val || '—');
               return `<td><span class="${a ? '' : 'muted'}">${esc(label)}</span> ${mark}${q.type === 'choice' ? `<br>${proxySelect(q, sid, a ? a.value : null)}` : ''}</td>`;
             }).join('')}</tr>`;
         }).join('')}</table></div>`;
@@ -998,12 +1001,14 @@
             : '<div class="muted" style="font-size:12px">ゲーム中のBGM：タイムラインにこのゲームの場面を入れると設定できます</div>';
         })()}
         ${g.scope === 'team' ? F('チーム戦の操作', p + '.teamDraft', 'select', { options: [['leader', '代表者のスマホだけ'], ['all', 'みんなで選べる・丸を付けられる（提出は代表者）']] }) : ''}
+        ${g.mode === 'sheet' ? F('順位ボーナス（COIN・カンマ区切り）', p + '.rankBonus', 'text', { dtype: 'nums', help: '例：30,20,10 → 1位+30・2位+20・3位+10。順位＝見つけた数（正解数）が多い順、同じなら先に提出した順。空欄＝なし' }) : ''}
+        ${g.mode === 'host' ? F('正解発表を見せる秒数', p + '.revealSec', 'number', { help: '自動進行で正解発表（解説）を見せる時間。空欄＝全体の設定（8秒）' }) : ''}
         ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>
       <h3>ストーリー連動</h3><div class="grid g2">${F('結果発表で公開する証拠', p + '.unlockEvidence', 'ids', { options: evOptions() })}
-        ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}</div>
+        ${F('容疑者として表示するキャラ', p + '.suspects', 'ids', { options: C.characters.map((c) => [c.id, c.name]) })}${F('回答中に証拠ファイルを表示', p + '.showEvidence', 'check')}${F('答えを次の映像まで伏せる', p + '.secretAnswer', 'check', { help: '正解発表をとばし、会場画面とスマホに正解を出さない。COIN は次の場面に進んだときに入る（犯人の特定など）' })}</div>
       <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
         ${F('会場画面の背景動画', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_toy.mp4', help: '音なしでくり返し流し、上にタイマーを重ねます' })}
         ${F('背景動画を流すとき', p + '.bgVideoWhen', 'select', { options: [['play', 'ゲーム中（説明・結果発表は除く）'], ['all', 'このゲームの間ずっと']] })}
@@ -1013,9 +1018,15 @@
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">効果音の差し替え（このゲームだけ）${Object.values(g.sounds || {}).filter(Boolean).length ? ` ・ ${Object.values(g.sounds).filter(Boolean).length}件` : ''}</summary>${soundTable(p + '.sounds', (C.design && C.design.sounds) || {}, '空欄＝全体の設定')}</details>
       ${g.mode === 'host' ? `<h3>記憶タイム（図鑑表示）</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="memory" data-gi="${gi}" ${g.memory ? 'checked' : ''}> 第1問の前に図鑑を表示する</label></div>
         ${g.memory && g.memory.sets ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('解説時間（秒）', p + '.memory.reviewTime', 'number')}${F('スマホにも盤面を表示', p + '.memory.onPhones', 'check')}${F('1問の制限時間（秒）', p + '.questionTime', 'number')}</div>
-          <div class="muted" style="font-size:12px;margin:8px 0">盤面セット：「本番」にチェックした盤面を上から順に出題します（予備と入れ替えるときはチェックを付け替え）。各盤面の設問は下の問題一覧で「盤面」を指定。</div>
-          <table class="t"><tr><th>盤面</th><th>本番</th><th>名前（5行×6列）</th><th>設問</th></tr>${g.memory.sets.map((st, si) => `<tr><td class="mono">${esc(st.id)}</td><td><input type="checkbox" data-setuse="${gi}" data-si="${si}" ${st.spare ? '' : 'checked'}></td>
-            <td style="font-size:11px">${(st.grid || []).map((r) => r.map(esc).join('・')).join('<br>')}</td><td class="mono">${g.questions.filter((q) => q.set === st.id).length}問</td></tr>`).join('')}</table>`
+          <div class="muted" style="font-size:12px;margin:8px 0">盤面セット：「本番」にチェックした盤面を上から順に出題します（予備と入れ替えるときはチェックを付け替え）。各盤面の設問は下の問題一覧で「盤面」を指定。記憶・答え合わせの秒数が空欄のセットは、上の秒数を使います。「画像」を外すと名前だけで出します。</div>
+          <table class="t"><tr><th>盤面</th><th>本番</th><th>名前</th><th>見出し・記憶/答え合わせ（秒）・画像</th><th>設問</th></tr>${g.memory.sets.map((st, si) => `<tr><td class="mono">${esc(st.id)}</td><td><input type="checkbox" data-setuse="${gi}" data-si="${si}" ${st.spare ? '' : 'checked'}></td>
+            <td style="font-size:11px">${(st.grid || []).map((r) => r.map(esc).join('・')).join('<br>')}</td>
+            <td style="min-width:220px">${st.spare ? '<span class="muted">（予備）</span>' : `<input data-bind="games.${gi}.memory.sets.${si}.label" value="${esc(st.label || '')}" placeholder="見出し（例 ウォーミングアップ）" style="width:100%">
+              <div class="row" style="gap:6px;margin-top:4px"><input type="number" data-bind="games.${gi}.memory.sets.${si}.duration" data-type="nullnum" value="${esc(st.duration ?? '')}" placeholder="記憶" style="width:70px">
+              <input type="number" data-bind="games.${gi}.memory.sets.${si}.reviewTime" data-type="nullnum" value="${esc(st.reviewTime ?? '')}" placeholder="答え合わせ" style="width:70px">
+              <label class="chk"><input type="checkbox" data-bind="games.${gi}.memory.sets.${si}.images" data-type="bool" ${st.images === false ? '' : 'checked'}> 画像</label></div>`}</td>
+            <td class="mono">${g.questions.filter((q) => q.set === st.id).map((q) => (q.type === 'grid' ? '盤面うめ' : '')).filter(Boolean).join('') || g.questions.filter((q) => q.set === st.id).length + '問'}</td></tr>`).join('')}</table>
+          ${memImageEditor(g, gi)}`
         : g.memory ? `<div class="grid g4" style="margin-top:8px">${F('記憶時間（秒）', p + '.memory.duration', 'number')}${F('スマホにも図鑑を表示', p + '.memory.onPhones', 'check')}${F('表示するモンスター', p + '.memory.monsterIds', 'ids', { options: monOpts, cls: 'span-all' })}</div>` : ''}
         <h3>相棒の進化</h3><div class="row"><label class="chk"><input type="checkbox" data-gameflag="evolution" data-gi="${gi}" ${g.evolution ? 'checked' : ''}> このゲームの正解数で相棒モンスターを進化させる</label></div>
         ${g.evolution ? `<div class="grid g4" style="margin-top:8px">${[0, 1, 2].map((k) => F(`進化${k + 1}段階目`, `${p}.evolution.chain.${k}`, 'select', { options: [['', '（なし）'], ...monOpts] })).join('')}${F('進化に必要な正解数（カンマ区切り）', p + '.evolution.thresholds', 'text', { help: '例：0,4,8', dtype: 'nums' })}</div>` : ''}` : ''}
@@ -1026,6 +1037,50 @@
         <button class="btn sm blue" data-import="${gi}">一括インポート</button></div>
         <div class="ed-list">${g.questions.map((q, qi) => questionItem(gi, qi)).join('')}</div></div>`;
   }
+
+  // MISSION 04：名前ごとの画像（本番の盤面に出る名前＋設問の選択肢）
+  const normName = (x) => String(x == null ? '' : x).normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  function memNames(g) {
+    const names = [];
+    const add = (n) => { const k = String(n || '').trim(); if (k && !names.includes(k)) names.push(k); };
+    for (const st of g.memory.sets.filter((x) => !x.spare && x.images !== false)) {
+      (st.grid || []).forEach((r) => r.forEach(add));
+      g.questions.filter((q) => q.set === st.id && !q.spare).forEach((q) => (q.options || []).forEach((o) => add(o.text)));
+    }
+    return names;
+  }
+  function memImageFor(g, name) {
+    const set = (g.memory.images || {})[name];
+    if (set) return { file: set, auto: false, ok: MEDIA.some((m) => m.file === set) || /^(https?:)?\//.test(set) };
+    const m = MEDIA.find((x) => x.kind === 'image' && normName(x.file.replace(/\.[^.]+$/, '')) === normName(name));
+    return m ? { file: m.file, auto: true, ok: true } : null;
+  }
+  let memImgOpen = false;
+  document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('memimg')) memImgOpen = e.target.open; }, true);
+  function memImageEditor(g, gi) {
+    const names = memNames(g);
+    const rows = names.map((n) => ({ n, im: memImageFor(g, n) }));
+    const linked = rows.filter((r) => r.im && r.im.ok).length;
+    return `<details class="memimg" style="margin-top:10px"${memImgOpen || !linked ? ' open' : ''}><summary style="cursor:pointer"><b>名前ごとの画像</b> <span class="muted">${linked} / ${names.length} 件つながっています</span></summary>
+      <div class="muted" style="font-size:12px;margin:8px 0">画像のファイル名を名前と同じにすると（例：<b>ピカチュウ.png</b>）自動でつながります。「映像・画像」タブでまとめてアップロードできます（zip も可）。ファイル名が違うときだけ、右の欄で画像を選んでください。画像がない名前は文字だけで表示されます。</div>
+      <table class="t"><tr><th style="width:64px">画像</th><th>名前</th><th>画像ファイル（空欄＝同じ名前のファイルを自動で使う）</th></tr>${rows.map(({ n, im }) => `<tr>
+        <td>${im && im.ok ? `<img src="${esc(mediaSrc(im.file))}" alt="" style="height:44px;max-width:60px;object-fit:contain">` : '<span class="muted">—</span>'}</td>
+        <td><b>${esc(n)}</b></td>
+        <td><input data-memimg="${gi}" data-name="${esc(n)}" value="${esc((g.memory.images || {})[n] || '')}" list="dl-image" placeholder="${im && im.auto ? '自動：' + esc(im.file) : '未設定（文字だけ）'}" style="width:260px">
+          ${im && im.auto ? '<span class="tag ok">自動</span>' : im && im.ok ? '<span class="tag ok">OK</span>' : im ? '<span class="tag ng">ファイルがありません</span>' : ''}</td></tr>`).join('')}</table></details>`;
+  }
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.dataset.memimg) return;
+    const g = C.games[Number(el.dataset.memimg)];
+    if (!g || !g.memory) return;
+    const imgs = { ...(g.memory.images || {}) };
+    const v = el.value.trim();
+    if (v) imgs[el.dataset.name] = v; else delete imgs[el.dataset.name];
+    g.memory.images = imgs;
+    saveKey('games');
+    renderTab();
+  });
 
   // 盤面セットの本番／予備
   document.addEventListener('change', (e) => {
@@ -1060,7 +1115,8 @@
     if (q.type === 'choice') ansPreview = `正解 ${Z.letter(Number(q.answer))}：${esc((q.options[q.answer] || {}).text || '?')}`;
     if (q.type === 'tap') ansPreview = `${(q.spots || []).length}か所`;
     if (q.type === 'text') ansPreview = `正解：${esc(q.answer || '')}`;
-    return `<div class="ed-item"><div class="ed-head" data-toggle="${esc(q.id)}"><span class="n">Q${qi + 1}</span><span class="tag">${esc({ choice: q.options.length + '択', tap: 'タップ', text: '入力' }[q.type] || q.type)}</span>
+    if (q.type === 'grid') ansPreview = `正解＝盤面${esc(q.set || '')}`;
+    return `<div class="ed-item"><div class="ed-head" data-toggle="${esc(q.id)}"><span class="n">Q${qi + 1}</span><span class="tag">${esc({ choice: q.options.length + '択', tap: 'タップ', text: '入力', grid: '盤面うめ' }[q.type] || q.type)}</span>
       ${q.division ? `<span class="tag">${esc(divLabel(q.division))}</span>` : ''}${q.set ? `<span class="tag">盤面${esc(q.set)}</span>` : ''}${q.spare ? '<span class="tag gold">予備</span>' : ''}<span class="tt">${esc(q.prompt)}</span><span class="muted" style="font-size:12px">${ansPreview}${q.points ? ` ・ ${q.points}COIN` : ''}</span>${opBtns(`games.${gi}.questions`, qi)}</div>
       ${isOpen ? `<div class="ed-body">${questionEditor(gi, qi)}</div>` : ''}</div>`;
   }
@@ -1070,7 +1126,7 @@
     const q = g.questions[qi];
     const p = `games.${gi}.questions.${qi}`;
     let body = `<div class="grid g4">${F('形式', p + '.type', 'select', { options: Object.entries(QTYPE_LABEL), rerender: true })}
-      ${F('配点（COIN）', p + '.points', 'number', { help: q.type === 'tap' ? '1か所あたり' : '0＝ゲームの既定配点' })}
+      ${F('配点（COIN）', p + '.points', 'number', { help: q.type === 'tap' ? '1か所あたり' : q.type === 'grid' ? '1マスあたり' : '0＝ゲームの既定配点' })}
       ${g.mode === 'host' ? F('制限時間（秒）', p + '.time', 'number', { help: '0＝ゲームの既定' }) : '<div></div>'}
       ${C.monsters.length ? F('正解で捕獲するモンスター', p + '.capture', 'select', { options: [['', '（なし）'], ...C.monsters.map((m) => [m.id, m.name])] }) : '<div></div>'}
       ${divisional(g) ? F('事業部', p + '.division', 'select', { options: DIV_OPTS, help: '空欄＝全員に出題' }) : ''}
@@ -1080,7 +1136,11 @@
     if (q.type === 'choice') {
       body += `${F('選択肢（1行に1つ・4択でも10択でも可）', p + '.options', 'options', { cls: 'span2', rows: Math.max(4, q.options.length) })}
         <div class="span2 grid">${F('正解', p + '.answer', 'select', { num: true, options: q.options.map((o, i) => [i, `${Z.letter(i)}：${o.text}`]) })}
-        ${F('問題画像（任意）', p + '.image', 'media', { kind: 'image' })}${F('解説（正解発表時に表示）', p + '.explanation', 'textarea', { rows: 2 })}</div>`;
+        ${F('問題画像（任意）', p + '.image', 'media', { kind: 'image' })}${F('解説（正解発表時に表示）', p + '.explanation', 'textarea', { rows: 2 })}</div>
+        ${F('手がかり（会場画面とスマホに表示・任意）', p + '.clue', 'textarea', { cls: 'span2', rows: 4, help: 'FINAL MISSION のステージなど。改行もそのまま出ます' })}
+        ${(g.suspects || []).length ? F('正解発表で「シロ」にする容疑者', p + '.clears', 'ids', { cls: 'span2', options: (g.suspects || []).map((id) => [id, (C.characters.find((c) => c.id === id) || {}).name || id]) }) : ''}`;
+    } else if (q.type === 'grid') {
+      body += `<div class="span-all muted" style="font-size:13px">盤面うめ：この問題の「盤面（セット）」の名前の並びが正解です。スマホではマスをタップして、盤面の名前の一覧（あいうえお順）から選びます。「制限時間」がマスを埋める時間、「配点」は1マスあたりです。</div>`;
     } else if (q.type === 'text') {
       body += `${F('正解（複数可：カンマ・改行区切り）', p + '.answer', 'textarea', { cls: 'span2', rows: 2, help: 'ひらがな/カタカナ・全角半角・空白の違いは自動で吸収' })}${F('解説', p + '.explanation', 'textarea', { cls: 'span2', rows: 2 })}`;
     } else if (q.type === 'tap') {
@@ -1283,7 +1343,7 @@
         <div class="box"><h2>ジュニア（子供）</h2><div class="scroll">${rankTable(sc.junior)}</div></div>
         <div class="box"><h2>チームランキング</h2>${rankTable(sc.teams, 'team')}
           <div class="grid" style="margin-top:12px">${F('チーム順位の計算', 'meta.teamScoreMode', 'select', { options: [['average', 'メンバー個人COINの平均（人数差を吸収）'], ['sum', 'メンバー個人COINの合計']] })}
-          ${F('子供もチーム平均に含める', 'meta.includeChildrenInTeam', 'check', { help: 'OFF＝チームの点は大人の平均' })}${F('子供も個人戦に参加', 'meta.childrenIndividual', 'check', { help: 'OFF＝子供はチーム戦のポイントだけ' })}
+          ${F('子供もチーム平均に含める', 'meta.includeChildrenInTeam', 'check', { help: 'OFF＝チームの点は大人の平均' })}${F('子供も個人戦に参加', 'meta.childrenIndividual', 'check', { help: 'OFF＝子供はチーム戦のポイントだけ' })}${F('子供もスマホを使う', 'meta.childrenPhones', 'check', { help: 'OFF＝子供はログインしない（スマホの名前一覧に出さない・ログイン人数に数えない）' })}
           ${F('WANTED換算（1 COIN あたり）', 'meta.wantedRate', 'number', { help: '1＝ポイントそのまま（例：236 COIN）' })}${F('WANTED単位', 'meta.wantedUnit')}</div></div></div>
       <div class="grid g2">${coinBox('手動調整')}
         <div class="box"><h2>ゲーム別</h2><table class="t"><tr><th>ゲーム</th><th>形式</th><th>状態</th><th></th></tr>${games}</table>
