@@ -292,3 +292,8 @@ details.doc .ev { margin: 0 8px 8px; }
 .clue { margin: 10px 0 4px; padding: 12px 12px; border-radius: 10px; background: linear-gradient(160deg, #f3ead6, #e2d3b0); color: #2a2215; font-size: 13.5px; line-height: 1.6; white-space: pre-line; }
 .clue .clue-h { font-weight: 900; color: #8a1d1d; margin-bottom: 4px; white-space: normal; }
 p.explain { color: var(--text); background: rgba(214,180,106,.1); border-left: 3px solid var(--gold); padding: 10px 12px; border-radius: 8px; }
+/* FINAL MISSION：正解発表のときの AIハヤト のひとこと */
+p.aside { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: rgba(88,211,255,.08); border: 1px dashed rgba(88,211,255,.35); line-height: 1.6; }
+/* ミッション中のスマホの背景動画（MISSION 02） */
+.phone-bgv { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; opacity: .35; pointer-events: none; }
+.phone-bgv-shade { position: fixed; inset: 0; z-index: -1; background: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.65)); pointer-events: none; }

@@ -220,7 +220,7 @@
     switch (s.type) {
       case 'lobby': return renderLobby();
       case 'story': return renderStory(s);
-      case 'vs': return renderVS();
+      case 'vs': return renderVS(s);
       case 'game': return V.game ? renderGame(V.game) : '<div class="center-col"><div class="sub-title">ゲームが未設定です</div></div>';
       case 'evidence': return renderEvidence(s);
       case 'ranking': return renderRanking(s);
@@ -237,6 +237,7 @@
     setHTML($('[data-slot=submits]'), submitsSlot());
     if ($('.track')) updateRace();
     setHTML($('[data-slot=leader]'), leaderSlot());
+    vsJoinUpdate();
   }
 
   // ---------------------------------------------------------
@@ -292,8 +293,9 @@
   // ---------------------------------------------------------
   // VS
   // ---------------------------------------------------------
-  function renderVS() {
+  function renderVS(s) {
     const parts = [];
+    const join = !!(s && s.joinQr);
     V.teams.forEach((t, i) => {
       if (i) parts.push('<div class="vs-x">VS</div>');
       const members = V.participants.filter((p) => p.teamId === t.id && p.competing);
@@ -301,10 +303,25 @@
         ${Z.emblem(t, 'vs-emblem')}
         <div class="vs-unit">${esc(t.unit || '')}</div>
         <div class="vs-name">${esc(t.name)}</div>
-        <div class="vs-members">${members.map((p) => `<div class="vs-member">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
+        <div class="vs-members">${members.map((p) => `<div class="vs-member" data-pid="${esc(p.id)}">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
       </div>`);
     });
-    return `<div class="vs">${parts.join('')}</div>`;
+    // ログイン＆部隊紹介：まだの人のために QR を出し、ログインした人から明るくなる
+    const url = V.joinUrl || location.origin + '/play';
+    const qr = join ? `<div class="vs-join anim-up"><div class="lbl">ログインはこちら</div><img src="/api/qr.svg?text=${encodeURIComponent(url)}" alt="QR"><div class="cnt" data-slot="vsjoin"></div></div>` : '';
+    return `<div class="vs${join ? ' has-join' : ''}">${parts.join('')}</div>${qr}`;
+  }
+  function vsJoinUpdate() {
+    const on = V.scene && V.scene.type === 'vs' && V.scene.joinQr;
+    if (!on) return;
+    const comp = V.participants.filter((p) => p.phone !== false);
+    setHTML($('[data-slot=vsjoin]'), `LOGIN <b>${comp.filter((p) => p.joined).length}</b> / ${comp.length}`);
+    for (const el of document.querySelectorAll('.vs-member[data-pid]')) {
+      const p = P(el.dataset.pid);
+      const off = !!(p && p.phone !== false && !p.joined);
+      el.classList.toggle('off', off);
+      if (!off) el.classList.add('on');
+    }
   }
 
   // ---------------------------------------------------------
@@ -488,6 +505,11 @@
     return `<div class="case-side panel"><h3>SUSPECTS</h3><div class="case-sus">${sus.map((c) => `<div class="cs ${cleared.includes(c.id) ? 'clear' : ''}">${Z.character(c)}<div class="nm">${esc(c.name)}</div><small>${esc(c.role || '')}</small>${cleared.includes(c.id) ? '<span class="shiro">シロ</span>' : ''}</div>`).join('')}
       ${allClear ? '<div class="cs unknown"><div class="char-face">？</div><div class="nm">真犯人は…？</div><small>SYS-0318</small></div>' : ''}</div></div>`;
   }
+  // 正解発表のときの AIハヤト のひとこと（あとで読み返すと…）
+  function asideHTML(text) {
+    const h = C('hayato');
+    return `<div class="case-aside anim-up">${h ? Z.character(h) : ''}<div class="bubble"><b>${esc(h ? h.name : 'AIハヤト')}</b>${esc(text)}</div></div>`;
+  }
   function renderCase(g, q, reveal, footer, stats) {
     return `<div class="case-wrap">
       <div class="case-main">
@@ -495,6 +517,7 @@
         ${q.clue && !reveal ? `<div class="case-clue anim-up"><div class="clue-h">🔎 手がかり</div>${esc(q.clue)}</div>` : ''}
         ${optionsHTML(q, stats, reveal)}
         ${reveal && q.explanation ? `<div class="case-explain anim-up">${esc(q.explanation)}</div>` : ''}
+        ${reveal && q.aside ? asideHTML(q.aside) : ''}
         <div class="q-foot">${footer}</div>
       </div>
       ${suspectBoard(g)}

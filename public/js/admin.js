@@ -1012,6 +1012,7 @@
       <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
         ${F('会場画面の背景動画', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_toy.mp4', help: '音なしでくり返し流し、上にタイマーを重ねます' })}
         ${F('背景動画を流すとき', p + '.bgVideoWhen', 'select', { options: [['play', 'ゲーム中（説明・結果発表は除く）'], ['all', 'このゲームの間ずっと']] })}
+        ${F('スマホの背景動画', p + '.phoneBgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_kart_phone.mp4', help: '説明〜回答中、参加者のスマホの背景に音なしで流します。全員が読み込むので、数MBの短い動画にしてください' })}
         ${F('背景動画の明るさ', p + '.bgVideoOpacity', 'number', { step: 0.05, help: '0.1〜1（既定 0.75）。文字が読みにくければ下げる' })}
         ${F('会場画面は指示とタイマーだけ', p + '.screenClockOnly', 'check', { help: '盤面・問題・答え合わせはスマホだけに出す（会場画面には映さない）' })}
         <div class="span-all muted" style="font-size:12px">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
@@ -1138,6 +1139,7 @@
         <div class="span2 grid">${F('正解', p + '.answer', 'select', { num: true, options: q.options.map((o, i) => [i, `${Z.letter(i)}：${o.text}`]) })}
         ${F('問題画像（任意）', p + '.image', 'media', { kind: 'image' })}${F('解説（正解発表時に表示）', p + '.explanation', 'textarea', { rows: 2 })}</div>
         ${F('手がかり（会場画面とスマホに表示・任意）', p + '.clue', 'textarea', { cls: 'span2', rows: 4, help: 'FINAL MISSION のステージなど。改行もそのまま出ます' })}
+        ${F('正解発表のときの AIハヤト のひとこと（任意）', p + '.aside', 'text', { cls: 'span2', help: '会場画面とスマホの解説の下に出ます' })}
         ${(g.suspects || []).length ? F('正解発表で「シロ」にする容疑者', p + '.clears', 'ids', { cls: 'span2', options: (g.suspects || []).map((id) => [id, (C.characters.find((c) => c.id === id) || {}).name || id]) }) : ''}`;
     } else if (q.type === 'grid') {
       body += `<div class="span-all muted" style="font-size:13px">盤面うめ：この問題の「盤面（セット）」の名前の並びが正解です。スマホではマスをタップして、盤面の名前の一覧（あいうえお順）から選びます。「制限時間」がマスを埋める時間、「配点」は1マスあたりです。</div>`;
@@ -1456,6 +1458,7 @@
     C.participants.forEach((p) => add(p.photo, `参加者「${p.name}」`));
     add(C.design.bgImage, '背景画像');
     C.games.forEach((g) => add(g.bgVideo, `${g.title} 背景動画`));
+    C.games.forEach((g) => add(g.phoneBgVideo, `${g.title} スマホの背景動画`));
     C.scenes.forEach((s) => add(s.bgVideo, `${s.title} 背景動画`));
     (C.sfx || []).forEach((x) => add(x.file, `効果音「${x.name}」`));
     return map;
@@ -1648,6 +1651,7 @@
     C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });
     C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
     C.games.forEach((g) => { if (g.bgVideo) required.push({ file: g.bgVideo, where: g.title + '（背景動画）', kind: 'video' }); });
+    C.games.forEach((g) => { if (g.phoneBgVideo) required.push({ file: g.phoneBgVideo, where: g.title + '（スマホの背景動画）', kind: 'video' }); });
     C.scenes.forEach((s) => { if (s.bgVideo) required.push({ file: s.bgVideo, where: s.title + '（背景動画）', kind: 'video' }); });
     Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
     C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));

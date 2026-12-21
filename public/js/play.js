@@ -69,6 +69,26 @@
   // ---------------------------------------------------------
   // 全体描画
   // ---------------------------------------------------------
+  // ミッション中のスマホの背景動画（音なし・くり返し）。描き直しで止まらないように、画面の外側に1つだけ置く
+  function syncPhoneBg() {
+    const url = V.phoneBgVideo && V.phoneBgVideo.url ? V.phoneBgVideo.url : '';
+    let el = document.getElementById('phoneBgv');
+    if (!url) {
+      if (el) { el.pause(); el.remove(); const sh = document.getElementById('phoneBgvShade'); if (sh) sh.remove(); }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('video');
+      el.id = 'phoneBgv'; el.className = 'phone-bgv';
+      el.muted = true; el.loop = true; el.autoplay = true; el.playsInline = true;
+      el.setAttribute('muted', ''); el.setAttribute('playsinline', ''); el.setAttribute('preload', 'auto');
+      const sh = document.createElement('div'); sh.id = 'phoneBgvShade'; sh.className = 'phone-bgv-shade';
+      document.body.prepend(sh); document.body.prepend(el);
+    }
+    if (el.getAttribute('src') !== url) el.setAttribute('src', url);
+    if (el.paused) { const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); }
+  }
+
   function renderAll() {
     if (!V) return;
     // 盤面うめのプルダウンを選んでいる最中は描き直さない（選んでいる途中で閉じてしまうため）。選び終わったら描き直す
@@ -83,6 +103,7 @@
     }
     $('#login').classList.add('hidden');
     $('#app').classList.remove('hidden');
+    syncPhoneBg();
     renderTop();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     const html = (V.rehearsal ? '<div class="rh-strip">🎬 リハーサル中（本番ではありません）</div>' : '')
@@ -346,7 +367,8 @@
         ${r.score ? `<div class="gain">+${r.score} COIN</div>` : ''}
         ${mon ? `<div class="capture"><div class="pic">${Z.monsterSVG(mon)}</div><div class="big">${esc(mon.name)} を捕獲した！</div></div>` : ''}</div>
         ${optionsHTML(q, { answer: q.answer, chosen: play.answer ? play.answer.value : null, disabled: true })}
-        ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>${docs}`;
+        ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}
+        ${q.aside ? `<p class="aside">🤖 ${esc(q.aside)}</p>` : ''}</div>${docs}`;
     }
     const answered = play.answer;
     if (q.type === 'text' && (answered || g.phase === 'closed')) {

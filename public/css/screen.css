@@ -526,3 +526,20 @@ span.vs-emblem { display: block; background: var(--team); }
 .tr-item .pt { font-weight: 900; color: var(--gold); font-family: var(--mono); }
 .tr-item .emblem { width: 40px; height: 40px; }
 .tr-item > * { white-space: nowrap; flex: none; }
+/* FINAL MISSION：正解発表のときの AIハヤト のひとこと */
+.case-aside { display: flex; align-items: flex-end; gap: 16px; margin-top: 14px; animation-delay: .8s; }
+.case-aside .char-face { width: 88px; height: 88px; font-size: 40px; flex: none; box-shadow: 0 0 24px rgba(88,211,255,.35); }
+.case-aside .bubble { border: 2px solid rgba(214,180,106,.5); border-radius: 20px 20px 20px 4px; padding: 12px 22px; font-size: 26px; line-height: 1.5; background: rgba(10,10,10,.82); }
+.case-aside .bubble b { display: block; font-size: 16px; color: var(--gold); letter-spacing: .16em; margin-bottom: 2px; font-family: var(--mono); }
+/* ログイン＆部隊紹介：QR とログイン人数 */
+/* ログイン＆部隊紹介：右に QR の列をあけて、カードに重ならないようにする */
+.vs.has-join { padding-right: 250px; }
+.vs.has-join .vs-x { width: 96px; font-size: 62px; }
+.vs.has-join .vs-team { padding: 30px 14px; }
+.vs-join { position: absolute; right: 36px; top: calc(50% - 150px); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border-radius: 18px; background: rgba(10,10,10,.85); border: 2px solid rgba(214,180,106,.55); }
+.vs-join .lbl { font-size: 20px; font-weight: 800; color: var(--gold-hi); letter-spacing: .08em; }
+.vs-join img { width: 190px; height: 190px; background: #fff; border-radius: 10px; padding: 8px; }
+.vs-join .cnt { font-family: var(--mono); font-size: 20px; letter-spacing: .12em; color: var(--muted); }
+.vs-join .cnt b { color: var(--gold); font-size: 30px; }
+.vs-member.off { opacity: .32; filter: grayscale(1); }
+.vs-member.on { animation: pop .5s both; }
