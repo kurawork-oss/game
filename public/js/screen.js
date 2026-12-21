@@ -163,7 +163,9 @@
     setHTML($('#rehearsalBadge'), esc(rh));
     $('#rehearsalBadge').classList.toggle('hidden', !rh);
 
-    const strip = (x) => x && { ...x, progress: undefined, race: undefined };
+    // 進み具合（ゲーム中に何度も変わる）は枠だけ描き直す
+    const stripHunt = (h) => h && { ...h, board: undefined, accusers: undefined, puzzles: (h.puzzles || []).map((q) => ({ ...q, solvedBy: undefined })) };
+    const strip = (x) => x && { ...x, progress: undefined, race: undefined, hunt: stripHunt(x.hunt) };
     const key = JSON.stringify({
       s, ph: V.phase, q: V.qIndex, r: g ? g.revealIndex : null, l: V.lineIndex, rr: V.rankReveal, g: strip(g),
       ev: V.evidence.map((e) => e.id), d: V.design.logoText,
@@ -237,6 +239,8 @@
     setHTML($('[data-slot=submits]'), submitsSlot());
     if ($('.track')) updateRace();
     setHTML($('[data-slot=leader]'), leaderSlot());
+    document.querySelectorAll('[data-slot=huntcount]').forEach((el) => setHTML(el, huntCountSlot()));
+    setHTML($('[data-slot=huntboard]'), huntBoardSlot());
     vsJoinUpdate();
   }
 
@@ -353,7 +357,7 @@
           <div class="big-title">${esc(g.title)}</div>
           <div class="sub-title">${esc(g.subtitle || '')}</div>
           <div class="badges"><span class="badge gold">${g.scope === 'team' ? 'チーム戦' : '個人戦'}</span>
-            <span class="badge">${g.mode === 'rush' ? 'スピード回答' : g.mode === 'sheet' ? 'まとめて回答' : `全${g.questionCount}問`}</span>
+            <span class="badge">${g.mode === 'rush' ? 'スピード回答' : g.mode === 'sheet' ? 'まとめて回答' : g.mode === 'hunt' ? `謎 ${Math.max(0, g.questionCount - 1)} ＋ 告発` : `全${g.questionCount}問`}</span>
             ${g.timeLimit ? `<span class="badge">制限時間 ${Z.fmtTime(g.timeLimit)}</span>` : ''}</div>
           ${stepsHTML(g)}
           ${refHTML(g)}
@@ -362,6 +366,7 @@
           <ol>${(g.rules || []).map((r, i) => `<li style="animation-delay:${0.4 + i * 0.12}s">${esc(r)}</li>`).join('')}</ol></div>
       </div>`;
     }
+    if (g.mode === 'hunt') return renderHunt(g);
     // 「会場画面は指示とタイマーだけ」のゲーム（盤面・問題・答え合わせはスマホだけ）
     if (g.screenClockOnly && !['intro', 'result'].includes(g.phase)) return renderClockOnly(g);
     if (g.phase === 'memory' && g.memory) return g.memory.grid ? renderBoard(g) : renderMemory(g);
@@ -737,6 +742,71 @@
     }).join('');
   }
 
+  // ---- FINAL MISSION（謎解き捜査）：大きな地図・時計・みんなの進み具合（だれが何問解いたか・告発した順） ----
+  function renderHunt(g) {
+    const H = g.hunt || {};
+    if (g.phase === 'result' || g.phase === 'reveal') {
+      return `<div class="hunt-done">
+        <div class="code-label">CASE CLOSED</div><div class="big-title" style="font-size:96px">捜査終了</div>
+        <div class="sub-title"><span data-slot="huntcount"></span></div>
+        <div class="hd-puzzles">${(H.puzzles || []).map((q) => `<div class="hd-q"><span class="n">謎 ${q.no}</span><b>${esc(q.title)}</b><span class="c">${q.solvedBy} 人が解決</span></div>`).join('')}</div>
+        <div class="sub-title muted">黒幕の正体は――このあとの映像で</div></div>`;
+    }
+    const msg = g.phase === 'closed' ? 'TIME UP ・ 捜査終了'
+      : 'スマホの「地図」「資料」で手がかりを集め、6つの謎を解け！ 全部解いたら黒幕を告発（1回だけ）';
+    const banner = g.phase !== 'play' ? ''
+      : H.lastChance ? `<div class="hunt-ban last">⏰ 残りわずか ・ 謎が残っていても、だれでも告発できる！</div>`
+        : H.hints ? `<div class="hunt-ban">💡 ヒント ${H.hints} / ${(H.hintAt || []).length} 解禁中</div>` : '';
+    return `<div class="hunt-live">
+      <div class="hl-map panel"><div class="hl-title">${esc((H.map && H.map.title) || '会場フロアマップ')}</div>${Z.caseMap(H.map, { big: true })}
+        <div class="hl-legend">💻 景品管理システムの端末　📷 カメラ　①〜⑩ くわしい情報はスマホで</div></div>
+      <div class="hl-side">
+        <div class="hl-clock panel"><div class="co-clock" data-bigclock>--:--</div><div class="hl-count" data-slot="huntcount"></div></div>
+        ${banner}
+        <div class="hl-msg">${esc(msg)}</div>
+        <div class="hl-board panel" data-slot="huntboard"></div>
+      </div>
+    </div>`;
+  }
+  function huntCountSlot() {
+    const g = V.game;
+    const H = g && g.mode === 'hunt' ? g.hunt : null;
+    if (!H) return '';
+    const n = (H.board || []).length;
+    const done = (H.board || []).filter((b) => b.solved >= H.total).length;
+    return `告発 <b class="gold">${(H.accusers || []).length}</b> / ${n} 人 ・ 全部解いた <b class="gold">${done}</b> 人`;
+  }
+  function huntBoardSlot() {
+    const g = V.game;
+    const H = g && g.mode === 'hunt' ? g.hunt : null;
+    if (!H) return '';
+    const board = H.board || [];
+    return V.teams.map((t) => {
+      const rows = board.filter((b) => (P(b.pid) || {}).teamId === t.id);
+      if (!rows.length) return '';
+      return `<div class="hb-team" style="--team:${esc(t.color || '#c9a45c')}"><div class="hb-th">${Z.emblem(t)}${esc(t.name)}</div>
+        ${rows.map((b) => {
+          const p = P(b.pid) || {};
+          const dots = Array.from({ length: H.total || 0 }, (_, i) => `<i class="${i < b.solved ? 'on' : ''}"></i>`).join('');
+          return `<div class="hb-row${b.accused ? ' acc' : b.solved >= H.total ? ' all' : ''}">${Z.avatar(p)}<span class="nm">${esc(p.name || '')}</span><span class="dots">${dots}</span>${b.accused ? `<span class="ac">告発 #${b.accused}</span>` : ''}</div>`;
+        }).join('')}</div>`;
+    }).join('');
+  }
+  // 会場画面の右下に小さく出すお知らせ（告発した・全部解いた・ヒント解禁）
+  function huntPop(html, color) {
+    // 地図の左下に出す（右の進み具合にかぶらないように）。たくさん来たら古いものから消す（最大3つ）
+    let box = $('#huntPops');
+    if (!box) { box = document.createElement('div'); box.id = 'huntPops'; $('#stage').appendChild(box); }
+    while (box.children.length >= 3) box.firstElementChild.remove();
+    const el = document.createElement('div');
+    el.className = 'entry-mini hunt-pop';
+    el.style.setProperty('--team', color || '#c9a45c');
+    el.innerHTML = html;
+    box.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 4200);
+    setTimeout(() => el.remove(), 4800);
+  }
+
   // ---- 答えを伏せたゲーム（犯人の特定）：答えは次の映像で ----
   function renderSecretDone(g) {
     const pr = g.progress || { answered: 0, total: 0 };
@@ -869,16 +939,11 @@
   // エンディング：黒い画面に文字が下から上へ流れるエンドロール。曲の長さに合わせて流し、最後のメッセージで止まる
   function renderEnding(s) {
     if (videoVisible) return '';
-    const sc = V.scores || { individual: [], teams: [], junior: [] };
+    // 順位（部隊・個人）はエンディングのあとで発表するので、ここには出さない
     const row = (role, name) => `<div class="cr-row"><span class="cr-role">${esc(role)}</span><span class="cr-name">${esc(name)}</span></div>`;
-    const results = [];
-    const bestTeam = sc.teams[0] ? T(sc.teams[0].tid) : null;
-    if (bestTeam) results.push(row('BEST UNIT', bestTeam.name));
-    sc.individual.slice(0, 3).forEach((r) => { const p = P(r.pid); if (p) results.push(row(`WANTED No.${r.rank}`, p.name)); });
-    const jr = sc.junior[0] ? P(sc.junior[0].pid) : null;
-    if (jr) results.push(row('JUNIOR AGENT', jr.name));
     const missions = (V.gamesSummary || []).map((g) => row(g.code, g.title)).join('');
-    const cast = V.characters.map((c) => row(c.role || 'CAST', c.name)).join('');
+    // 前の FINAL MISSION の容疑者（景品管理スタッフ・中倉）はキャストに出さない（中倉は AGENTS に名前が出る）
+    const cast = V.characters.filter((c) => !['prize_staff', 'nakakura'].includes(c.id)).map((c) => row(c.role || 'CAST', c.name)).join('');
     const teams = V.teams.map((t) => {
       const members = V.participants.filter((p) => p.teamId === t.id)
         .map((p) => `<p>${esc(p.name)}${t.leaderId === p.id ? '<small>LEADER</small>' : ''}</p>`).join('');
@@ -888,7 +953,6 @@
       .map((l) => (l.startsWith('#') ? `<h4>${esc(l.replace(/^#+\s*/, ''))}</h4>` : `<p>${esc(l)}</p>`)).join('');
     return `<div class="credits"><div class="credits-inner">
       <div class="cr-open"><h2>${esc(V.design.logoText || 'LIVANT')}</h2><p class="cr-sub">${esc(V.meta.eventName || V.meta.title || '')}</p></div>
-      ${results.length ? `<h4>FINAL RESULTS</h4>${results.join('')}` : ''}
       ${missions ? `<h4>MISSIONS</h4>${missions}` : ''}
       ${cast ? `<h4>CAST</h4>${cast}` : ''}
       <h4>AGENTS</h4><div class="cr-teams">${teams}</div>
@@ -971,6 +1035,20 @@
         case 'evidence': showEvidenceFlash(f.data.ids || []); break;
         case 'notice': showNotice(); break;
         case 'submit': if (unlocked && !preview) Z.playSfx('notice'); break;
+        case 'huntAccuse': {
+          const p = P(f.data.pid);
+          const t = p ? T(p.teamId) || {} : {};
+          if (p) huntPop(`${Z.avatar(p)}<span><b>${esc(p.name)}</b> が告発！ <small>${f.data.order ? `${f.data.order}番目` : ''}</small></span>`, t.color);
+          if (unlocked && !preview) Z.playSfx('evidence');
+          break;
+        }
+        case 'huntAll': {
+          const p = P(f.data.pid);
+          const t = p ? T(p.teamId) || {} : {};
+          if (p) huntPop(`${Z.avatar(p)}<span><b>${esc(p.name)}</b> が謎を全部解いた！</span>`, t.color);
+          break;
+        }
+        case 'huntMark': huntPop(f.data.kind === 'last' ? '<span>⏰ <b>残りわずか</b> ・ だれでも告発できる！</span>' : `<span>💡 <b>ヒント ${f.data.hints}</b> が解禁！</span>`, '#d6b46a'); break;
         default: break;
       }
     }

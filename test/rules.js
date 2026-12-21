@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const { io } = require('socket.io-client');
-const { seedContent, TOY_RULES, TOY_NAV, TOY_NAV_OLD, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES } = require('../lib/seed');
+const { seedContent, TOY_RULES, TOY_NAV, TOY_NAV_OLD, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES, CASE_SCENE_SEC, ENDING_ROLL_SEC, FINAL_EVIDENCE } = require('../lib/seed');
 
 const PORT = 4000 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
@@ -57,6 +57,19 @@ const waitFor = async (fn, label, ms = 4000) => {
   Object.assign(legacy.meta, { wantedRate: 1000000, wantedUnit: '円', teamSubmit: 'any', includeChildrenInTeam: true });
   delete legacy.meta.childrenIndividual;
   for (const s of legacy.scenes) { delete s.manualStart; delete s.revealOrder; }
+  // 以前のタイムライン：FINAL MISSION は g_filex（4ステージ）／MISSION 03 のあとに中間発表（s10）／
+  // 最後は WANTED 最終 → 部隊 → 表彰 → エンディング
+  {
+    legacy.games = legacy.games.filter((g) => g.id !== 'g_case');
+    Object.assign(legacy.scenes.find((x) => x.gameId === 'g_case'), { gameId: 'g_filex', duration: 645 });
+    legacy.scenes.splice(legacy.scenes.findIndex((x) => x.id === 's11'), 0, { id: 's10', type: 'ranking', code: 'WANTED', title: 'WANTED 中間発表', duration: 60, bgm: 'none', rankingType: 'individual', topN: 5, stepReveal: false, hideValues: false, label: '中間発表 TOP5' });
+    const take = (id) => legacy.scenes.splice(legacy.scenes.findIndex((x) => x.id === id), 1)[0];
+    const [o17, o18, o19, o20] = ['s17', 's18', 's19', 's20'].map(take);
+    Object.assign(o17, { bgm: 'bgm_ranking.mp3' });
+    Object.assign(o18, { bgm: '' });
+    legacy.scenes.push(o17, o18, o19, o20);
+    legacy.scenes.find((x) => x.id === 's16').duration = 135; // 以前の Vol.6（2分15秒）
+  }
   const legacyToy = legacy.games.find((g) => g.id === 'g_toy');
   delete legacyToy.teamDraft; delete legacyToy.tapTolerance; delete legacyToy.bgVideo; delete legacyToy.bgVideoWhen; delete legacyToy.bgVideoOpacity;
   legacyToy.rules[2] = '右の絵だけをタップ。チーム全員のマークが共有される';
@@ -144,6 +157,71 @@ const waitFor = async (fn, label, ms = 4000) => {
     delete legacyToy.tapInstant;
     legacyToy.navigator = { characterId: 'hayato', text: TOY_NAV_OLD[0] };
   }
+  // ---------- 運営が並べ替えたデータ（いまの本番PCと同じ形）：前の FINAL（4ステージ → 犯人の特定）・エンディングをランキングの前へ ----------
+  {
+    const TMPU = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-user-'));
+    const c = seedContent();
+    const ids = [...fs.readFileSync(path.join(__dirname, '..', 'lib', 'store.js'), 'utf8').matchAll(/id: '(20\d\d-\d\d-\d\d-[a-z0-9-]+)'/g)].map((m) => m[1]);
+    c.upgradesApplied = ids.filter((id) => !['2026-12-22-final-case', '2026-12-22-ending-nonstop', '2026-12-22-vol6-v2'].includes(id));
+    c.games = c.games.filter((g) => g.id !== 'g_case');
+    const fsc = c.scenes.find((x) => x.gameId === 'g_case');
+    Object.assign(fsc, { gameId: 'g_filex', duration: 645, title: 'FINAL MISSION' });
+    c.scenes.splice(c.scenes.indexOf(fsc) + 1, 0, { id: 's15c', type: 'game', code: 'S-08', title: 'FINAL MISSION 犯人の特定', gameId: 'g_culprit', duration: 100, bgm: '' });
+    c.scenes.find((x) => x.id === 's16').duration = 135;
+    // 運営の並び：Vol.6 → エンディング → 部隊ランキング → WANTED 最終（ここで止める設定）→ 表彰
+    Object.assign(c.scenes.find((x) => x.id === 's17'), { manualStart: true, bgm: 'bgm_ranking.mp3' });
+    Object.assign(c.scenes.find((x) => x.id === 's18'), { manualStart: false, bgm: '' });
+    Object.assign(c.scenes.find((x) => x.type === 'ending'), { rollSec: 0, title: 'エンディング（運営）' });
+    // 以前の資料の文（監査ログ・初動の音声記録）
+    c.evidence.find((e) => e.id === 'E-07').detail = '景品管理システム 監査ログ\n17:54　表示件数を変更（20 → 0）／処理番号 A-1222／利用者 SYS-03＊＊\n17:58　順位変更の認証を申請／処理番号 A-1222／利用者 SYS-＊＊18\n　認証の条件：V-17・Q-42・M-08・C-31\n18:38　景品を選ぶ順位の変更予約／処理番号 A-1222\n　内容：申請者が最初に景品を選べる\n※ ＊は記録が消されて読めない部分';
+    c.evidence.find((e) => e.id === 'E-08').detail = '18:00 初動の音声記録（17秒）\n報告者　SYS-0318\n報告　「景品管理システムで在庫異常。景品が消えました」\n・報告者は保管室に入っていない（入室記録なし）\n・なぜ「消えた」と言い切れた？';
+    c.evidence.find((e) => e.id === 'E-05').detail = '運営が書きかえた文';
+    fs.writeFileSync(path.join(TMPU, 'content.json'), JSON.stringify(c));
+    // 前の晩のテストで「犯人の特定」を出したまま（結果）
+    const iC = c.scenes.findIndex((x) => x.id === 's15c');
+    fs.writeFileSync(path.join(TMPU, 'live.json'), JSON.stringify({ sceneIndex: iC, sceneStartedAt: Date.now() - 5 * 3600 * 1000, phase: 'result', eventStartedAt: Date.now() - 6 * 3600 * 1000 }));
+    const run = () => require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const st = new Store(); process.stdout.write(JSON.stringify({ c: st.content, L: st.live }));`],
+    { env: { ...process.env, DATA_DIR: TMPU, MEDIA_DIR: path.join(TMPU, 'media') }, encoding: 'utf8' });
+    const r = run();
+    assert.strictEqual(r.status, 0, r.stderr);
+    const { c: u, L } = JSON.parse(r.stdout);
+    const order = u.scenes.map((x) => x.gameId || x.id);
+    assert.deepStrictEqual(order.slice(order.indexOf('s13')), ['s13', 'g_case', 's16', 's20', 's18', 's17', 's19'], order.join(','));
+    assert.ok(['2026-12-22-final-case', '2026-12-22-ending-nonstop', '2026-12-22-vol6-v2'].every((id) => u.upgradesApplied.includes(id)));
+    assert.strictEqual(u.games.find((g) => g.id === 'g_case').mode, 'hunt', '謎解き捜査のゲーム');
+    assert.ok(u.games.some((g) => g.id === 'g_filex') && u.games.some((g) => g.id === 'g_culprit'), '前のゲームは控えとして残る');
+    const sc = u.scenes.find((x) => x.gameId === 'g_case');
+    assert.strictEqual(sc.title, 'FINAL MISSION');
+    assert.strictEqual(sc.duration, CASE_SCENE_SEC);
+    assert.strictEqual(sc.bgm, 'bgm_detective.mp3');
+    assert.deepStrictEqual(u.scenes.filter((x) => x.manualStart).map((x) => x.id), ['s18'], 'エンディングのあとの部隊ランキングだけ止まる');
+    assert.strictEqual(u.scenes.find((x) => x.id === 's18').bgm, 'bgm_ranking.mp3');
+    assert.strictEqual(u.scenes.find((x) => x.id === 's17').bgm, '');
+    const en = u.scenes.find((x) => x.type === 'ending');
+    assert.strictEqual(en.rollSec, ENDING_ROLL_SEC);
+    assert.strictEqual(en.title, 'エンディング（運営）', '運営の名前はそのまま');
+    assert.strictEqual(u.scenes.find((x) => x.id === 's16').duration, 72, 'Vol.6 修正版の長さ');
+    const ev = (id) => u.evidence.find((e) => e.id === id).detail;
+    assert.strictEqual(ev('E-07'), FINAL_EVIDENCE.find((e) => e.id === 'E-07').detail, '監査ログに暗号のメモ');
+    assert.strictEqual(ev('E-08'), FINAL_EVIDENCE.find((e) => e.id === 'E-08').detail, '音声記録の文字起こし');
+    assert.strictEqual(ev('E-05'), '運営が書きかえた文', '運営が書きかえた資料はそのまま');
+    assert.strictEqual(L.sceneIndex, order.indexOf('g_case'), '外した「犯人の特定」を出していたら FINAL MISSION に');
+    assert.strictEqual(L.phase, 'intro', 'FINAL MISSION は説明から');
+    // 本番の途中（FINAL MISSION の捜査中・3時間以内）は当てない → 次の起動で当てる
+    c.upgradesApplied = c.upgradesApplied.slice();
+    fs.writeFileSync(path.join(TMPU, 'content.json'), JSON.stringify(c));
+    const iF = c.scenes.findIndex((x) => x.gameId === 'g_filex');
+    fs.writeFileSync(path.join(TMPU, 'live.json'), JSON.stringify({ sceneIndex: iF, sceneStartedAt: Date.now() - 60000, phase: 'question', eventStartedAt: Date.now() - 3000000 }));
+    const r2 = run();
+    assert.strictEqual(r2.status, 0, r2.stderr);
+    const u2 = JSON.parse(r2.stdout).c;
+    assert.ok(!u2.upgradesApplied.includes('2026-12-22-final-case'), '本番の FINAL MISSION の最中は入れ替えない');
+    assert.ok(u2.scenes.some((x) => x.gameId === 'g_filex'));
+    console.log('✓ 運営が並べ替えたデータ：前の FINAL → 謎解き捜査（1場面）・エンディングは Vol.6 のすぐあと・止まるのはエンディングのあとだけ・資料の文（書きかえたものはそのまま）・Vol.6 修正版・本番の最中は次の起動で');
+  }
+
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
@@ -236,7 +314,8 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(m.childrenIndividual, false);
     const s17 = C().scenes.find((s) => s.id === 's17');
     const s18 = C().scenes.find((s) => s.id === 's18');
-    assert.strictEqual(s17.manualStart, true, '最終ランキングの前で止まる');
+    assert.ok(!s17.manualStart, 'WANTED 最終ランキングの前では止まらない（部隊ランキングから続けて）');
+    assert.strictEqual(s18.manualStart, true, 'エンディングのあとの部隊ランキングの前で止まる');
     assert.strictEqual(s17.revealOrder, 'top');
     assert.strictEqual(s18.revealOrder, 'top');
     assert.ok(C().upgradesApplied.includes('2026-12-20-rules-60min'));
@@ -307,11 +386,26 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(C().evidence.find((e) => e.id === 'E-03').image, 'my_photo.png', '運営が入れた画像はそのまま');
     const order = C().scenes.map((x) => x.gameId || x.id);
     assert.ok(!order.includes('s14'), '証拠ファイルの場面はなくなる');
-    assert.strictEqual(order.indexOf('g_culprit'), order.indexOf('g_filex') + 1, '犯人の特定は FINAL MISSION のすぐあと');
-    assert.strictEqual(C().games.filter((g) => g.id === 'g_culprit').length, 1);
-    assert.strictEqual(C().games.find((g) => g.id === 'g_culprit').secretAnswer, true);
-    assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_filex').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 645, 'FINAL は1ステージ2分＋ドラムロール');
+    // FINAL MISSION の作り直し：謎解き捜査（g_case）の1場面。前の4ステージと「犯人の特定」は控え（タイムラインには出ない）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-final-case'));
+    assert.ok(!order.includes('g_filex') && !order.includes('g_culprit'), '前の FINAL MISSION と犯人の特定の場面はなし');
+    assert.strictEqual(C().games.filter((g) => g.id === 'g_case').length, 1);
+    assert.strictEqual(C().games.find((g) => g.id === 'g_case').mode, 'hunt');
+    assert.strictEqual(order.indexOf('g_case') + 1, order.indexOf('s16'), 'FINAL MISSION のあとは Vol.6');
+    assert.strictEqual(order.indexOf('s13') + 1, order.indexOf('g_case'), 'Vol.5 のあとが FINAL MISSION');
+    assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_case').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_case').duration, CASE_SCENE_SEC, 'FINAL は説明30秒＋捜査10分＋集計');
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_case').bgm, 'bgm_detective.mp3');
+    assert.ok(C().evidence.find((e) => e.id === 'E-07').detail.includes('申請者メモ（暗号）'), '監査ログに暗号のメモ');
+    assert.ok(C().evidence.find((e) => e.id === 'E-08').detail.includes('ぼくから報告します。'), '音声記録の文字起こし');
+    // Vol.1 からエンディングまで止まらない：エンディングは Vol.6 のすぐあと → 部隊ランキング（運営がスタート）→ WANTED → 表彰
+    assert.ok(C().upgradesApplied.includes('2026-12-22-ending-nonstop'));
+    assert.deepStrictEqual(order.slice(order.indexOf('g_case')), ['g_case', 's16', 's20', 's18', 's17', 's19'], order.join(','));
+    assert.deepStrictEqual(C().scenes.filter((x) => x.manualStart).map((x) => x.id), ['s18'], '止まるのはエンディングのあとだけ');
+    assert.strictEqual(s18.bgm, 'bgm_ranking.mp3', 'エンディングの曲のあと、ランキングの曲を流し直す');
+    assert.strictEqual(s17.bgm, '', '2つ目のランキングは曲を流しっぱなし');
+    assert.ok(!order.includes('s10'), '中間発表はなし（ランキングはエンディングのあと）');
+    assert.strictEqual(C().scenes.find((x) => x.id === 's16').duration, 72, 'Vol.6 修正版は1分12秒');
     assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
     assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
     assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
@@ -321,10 +415,11 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(end.bgm, 'bgm_ending.mp3');
     assert.strictEqual(end.bgmLoop, false, 'エンディングの曲は1回だけ');
     assert.strictEqual(end.duration, 230);
+    assert.strictEqual(end.rollSec, ENDING_ROLL_SEC, 'エンドロールは少し早く');
     assert.ok(Array.isArray(end.credits) && end.credits.length, 'エンドロールの文');
     assert.ok(!C().scenes.some((s) => s.title === '中間ストーリー' || s.video === 'mid_story.mp4'), '中間ストーリーはなくなる');
     assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, [], 'Vol.4 では資料を出さない（MISSION 04 の結果で 04 当日の記録）');
-    assert.strictEqual(C().scenes.find((s) => s.id === 's10').bgm, 'none', 'MISSION 03 の曲は中間発表の前で止まる');
+    assert.strictEqual(C().scenes[C().scenes.findIndex((s) => s.gameId === 'g_gesture') + 1].id, 's11', 'MISSION 03 のあとは Vol.4');
     // リハーサル2回目の修正：間違い探し4分＋順位ボーナス／MISSION 04 は3セット／FINAL は4ステージ／Vol.1 は1分30秒／MISSION 03 の背景動画
     assert.ok(C().upgradesApplied.includes('2026-12-22-rehearsal2'));
     assert.strictEqual(toy.timeLimit, 240, '捜索4分');
@@ -382,7 +477,6 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(fx.fastBonus, 5, '早押しボーナス');
     assert.strictEqual(fx.drumrollSec, 4, 'ドラムロール');
     assert.strictEqual(fx.revealSec, 20);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 645);
     console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし・東京一家は HR）');
   }
 
@@ -789,20 +883,23 @@ const waitFor = async (fn, label, ms = 4000) => {
   await waitFor(() => A().live.sceneIndex >= iLobby, 'ログイン待機', 20000);
   await waitFor(() => competing.every((pid) => A().live.logins[pid]), 'ダミー参加者がログイン', 8000);
   await waitFor(() => A().live.sceneIndex > iLobby, '全員そろったら部隊紹介へ', 8000);
-  const s17 = C().scenes.findIndex((s) => s.id === 's17');
-  await waitFor(() => A().live.sceneIndex === s17 - 1 && A().live.auto && A().live.auto.wait === 'manual', '最終ランキングの前で止まる', 240000);
+  const iEnd = C().scenes.findIndex((s) => s.type === 'ending');
+  const s18 = C().scenes.findIndex((s) => s.id === 's18');
+  assert.strictEqual(s18, iEnd + 1, 'エンディングのあとに部隊ランキング');
+  await waitFor(() => A().live.sceneIndex === iEnd && A().live.auto && A().live.auto.wait === 'manual', 'Vol.6 のあとエンディングまで止まらずに進む', 240000);
   const blockSec = (Date.now() - t0) / 1000;
+  assert.ok(A().live.sceneLog.s16, 'Vol.6 を通った');
   assert.ok(A().nextAction.start && /はじめる/.test(A().nextAction.label));
-  // 動画の予備タイマー（長さ＋20秒）が過ぎても進まない
-  await sleep(4000);
-  assert.strictEqual(A().live.video.file, 'vol6.mp4');
-  assert.strictEqual(A().live.sceneIndex, s17 - 1, '止まったまま（自動では最終ランキングに進まない）');
+  // エンディングの長さが過ぎても進まない（ランキングは後ほど・運営がスタート）
+  await sleep(5000);
+  assert.strictEqual(A().live.sceneIndex, iEnd, '止まったまま（自動ではランキングに進まない）');
   // 5つのミッションすべてで勝敗が決まり、ポイントが入っている
   const st = A().live.gamesStatus;
   const ledger = A().live.ledger.filter((e) => !e.undone);
   const kids = C().participants.filter((p) => p.role === 'child' && p.competing !== false).map((p) => p.id);
   const babies = C().participants.filter((p) => p.competing === false).map((p) => p.id);
-  for (const g of C().games) {
+  const usedIds = new Set(C().scenes.filter((s) => s.type === 'game').map((s) => s.gameId));
+  for (const g of C().games.filter((x) => usedIds.has(x.id))) {
     assert.ok(st[g.id] && st[g.id].finishedAt, `${g.title}：結果発表まで進んだ`);
     const es = ledger.filter((e) => e.gameId === g.id);
     assert.ok(es.length > 0, `${g.title}：ポイントが入った`);
@@ -812,7 +909,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   // チーム戦の答えは代表者（tA は p01）だけ
   const liveFile = JSON.parse(fs.readFileSync(path.join(TMP, 'live.json'), 'utf8'));
   // （その場で判定の間違い探しは提出がなく、チームのだれが見つけてもよい）
-  for (const g of C().games.filter((x) => x.scope === 'team' && !x.tapInstant)) {
+  for (const g of C().games.filter((x) => usedIds.has(x.id) && x.scope === 'team' && !x.tapInstant)) {
     const gs = liveFile.games[g.id];
     const bys = [];
     for (const byQ of Object.values(gs.answers)) for (const [sid, a] of Object.entries(byQ)) if (sid === 'tA') bys.push(a.by);
@@ -827,17 +924,22 @@ const waitFor = async (fn, label, ms = 4000) => {
     const es = ledger.filter((e) => e.target === kid);
     assert.ok(es.every((e) => C().games.find((g) => g.id === e.gameId).scope === 'team'), '子供はチーム戦のポイントだけ');
   }
-  console.log(`✓ リハーサル 60倍速：本番スタート → 5ミッション（勝敗・ポイント配布）→ 最終ランキングの前で停止（${blockSec.toFixed(0)}秒）`);
+  // FINAL MISSION（謎解き捜査）：ダミーも謎を解いて告発し、答えは Vol.6 で採点
+  const caseLedger = ledger.filter((e) => e.gameId === 'g_case');
+  assert.ok(caseLedger.some((e) => /謎「/.test(e.reason)), 'FINAL：謎を解いた COIN');
+  assert.ok(caseLedger.some((e) => /告発/.test(e.reason) || e.key && /final/.test(e.key)), 'FINAL：告発の採点・早さボーナス：' + caseLedger.map((e) => e.reason).slice(0, 5).join(' / '));
+  console.log(`✓ リハーサル 60倍速：本番スタート → 5ミッション（勝敗・ポイント配布）→ Vol.6 → エンディングまで止まらず、エンディングで停止（${blockSec.toFixed(0)}秒）`);
 
-  // はじめる → 最終ランキング（1位から公開）→ 部隊ランキング → 表彰 → エンディング
+  // はじめる → 部隊ランキング（1位から公開）→ WANTED 最終ランキング → 表彰
   await act('next');
-  assert.strictEqual(A().live.sceneIndex, s17);
+  assert.strictEqual(A().live.sceneIndex, s18);
   await waitFor(() => A().live.rankReveal > 0, 'ランキングを自動で公開', 10000);
   const last = C().scenes.length - 1;
-  await waitFor(() => A().live.sceneIndex === last, 'エンディングまで', 60000);
-  for (const id of ['s17', 's18', 's19', 's20']) assert.ok(A().live.sceneLog[id], id + ' を通った');
+  assert.strictEqual(C().scenes[last].id, 's19', '最後は表彰');
+  await waitFor(() => A().live.sceneIndex === last, '表彰まで', 60000);
+  for (const id of ['s18', 's17', 's19', 's20']) assert.ok(A().live.sceneLog[id], id + ' を通った');
   assert.strictEqual(A().nextAction, null, '最後の場面');
-  console.log('✓ 「はじめる」→ 最終ランキング・部隊ランキング・表彰・エンディングまで自動');
+  console.log('✓ 「はじめる」→ 部隊ランキング・WANTED 最終ランキング・表彰まで自動');
 
   // リハーサル終了：元に戻る
   await act('rehearsal', { on: false });
@@ -883,21 +985,20 @@ const waitFor = async (fn, label, ms = 4000) => {
     console.log('✓ 名簿ファイル・貼り付けの「代表者」（読み直しても引き継ぐ）');
   }
 
-  // ---------- 「○秒後に自動で次へ」の設定があっても、最終ランキングの前では止まる ----------
+  // ---------- 「○秒後に自動で次へ」の設定があっても、エンディングのあと（ランキングの前）では止まる ----------
   {
     const scenes = JSON.parse(JSON.stringify(C().scenes));
-    const i16 = scenes.findIndex((x) => x.id === 's16');
-    scenes[i16].autoNextSec = 1;
-    scenes[i16].video = '';
+    const iE = scenes.findIndex((x) => x.type === 'ending');
+    assert.ok(scenes[iE + 1] && scenes[iE + 1].manualStart, 'エンディングの次は運営がスタート');
+    scenes[iE].autoNextSec = 1;
     await act('saveContent', { key: 'scenes', value: scenes });
-    await act('goto', { index: i16 });
+    await act('goto', { index: iE });
     await sleep(2500);
-    assert.strictEqual(A().live.sceneIndex, i16, '「○秒後に自動で次へ」でも最終ランキングには進まない');
-    scenes[i16].autoNextSec = 0;
-    scenes[i16].video = 'vol6.mp4';
+    assert.strictEqual(A().live.sceneIndex, iE, '「○秒後に自動で次へ」でもランキングには進まない');
+    scenes[iE].autoNextSec = 0;
     await act('saveContent', { key: 'scenes', value: scenes });
     await act('goto', { index: 0 });
-    console.log('✓ 「○秒後に自動で次へ」の設定があっても、最終ランキングの前で止まる');
+    console.log('✓ 「○秒後に自動で次へ」の設定があっても、エンディングのあと（ランキングの前）で止まる');
   }
 
   // ---------- 本番データ一式（.zip）：名簿ファイル（写真つき）・BGM・画像をまとめて読み込む ----------
