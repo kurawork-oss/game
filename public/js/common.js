@@ -163,6 +163,61 @@
   };
 
   // ---------------------------------------------------------
+  // FINAL MISSION の地図（会場フロアマップ）。番号のピンを押すと、その場所の情報が出る（data-act="pin"）
+  //   opt.sel：選んでいるピン／opt.seen：見たピン（Set）／opt.big：会場画面用（文字を大きく）
+  // ---------------------------------------------------------
+  Z.caseMap = (map, opt = {}) => {
+    if (!map || !Array.isArray(map.rooms)) return '';
+    const e = Z.esc;
+    const W = Number(map.w) || 1000;
+    const H = Number(map.h) || 640;
+    const big = !!opt.big;
+    const seen = opt.seen || new Set();
+    const fs = big ? 30 : 26;
+    const rooms = map.rooms.map((r) => {
+      const cls = r.corridor ? 'corr' : r.inner ? 'inner' : r.dim ? 'dim' : 'room';
+      const lx = r.inner || r.dim || r.corridor ? r.x + r.w / 2 : r.x + 14;
+      const ly = r.corridor ? r.y + r.h / 2 + 9 : r.inner ? r.y + r.h / 2 + 9 : r.dim ? r.y + r.h / 2 : r.y + 34;
+      const anchor = r.inner || r.dim || r.corridor ? 'middle' : 'start';
+      return `<rect class="cm-${cls}" x="${r.x + 3}" y="${r.y + 3}" width="${Math.max(0, r.w - 6)}" height="${Math.max(0, r.h - 6)}" rx="${r.inner ? 10 : 6}"/>`
+        + `<text class="cm-label ${cls}" x="${lx}" y="${ly}" text-anchor="${anchor}" font-size="${r.inner || r.dim ? fs - 4 : fs}">${e(r.label)}</text>`;
+    }).join('');
+    const marks = (map.marks || []).map((m) => (m.kind === 'pc'
+      ? `<text class="cm-mark" x="${m.x}" y="${m.y + 10}" text-anchor="middle" font-size="28">💻</text>`
+      : `<g class="cm-cam"><text x="${m.x}" y="${m.y + 8}" text-anchor="middle" font-size="22">📷</text>${m.label ? `<text class="cm-camlb" x="${m.x}" y="${m.y + 30}" text-anchor="middle" font-size="${big ? 17 : 15}">${e(m.label)}</text>` : ''}</g>`)).join('');
+    const pins = (map.pins || []).map((p) => {
+      const on = opt.sel === p.id;
+      const cls = `cm-pin${on ? ' on' : ''}${seen.has(p.id) ? ' seen' : ''}`;
+      return `<g class="${cls}" data-act="pin" data-pin="${e(p.id)}" transform="translate(${p.x} ${p.y})"><circle r="${big ? 26 : 30}" class="hit"/><circle r="${big ? 24 : 22}" class="dot"/>`
+        + `<text y="${big ? 9 : 8}" text-anchor="middle" font-size="${big ? 26 : 24}">${e(p.no)}</text></g>`;
+    }).join('');
+    return `<svg class="case-map${big ? ' big' : ''}" viewBox="-6 -6 ${W + 12} ${H + 12}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${e(map.title || '地図')}">
+      <rect x="-6" y="-6" width="${W + 12}" height="${H + 12}" rx="14" class="cm-bg"/>${rooms}${marks}${pins}</svg>`;
+  };
+  // 謎の図：アミダくじ（上の機械 → 下の部屋）。rungs は [左の線の番号, 高さ]
+  Z.amida = (d) => {
+    if (!d || d.kind !== 'amida') return '';
+    const e = Z.esc;
+    const n = Math.max(2, (d.tops || []).length);
+    const gap = 112;
+    const x0 = 64;
+    const top = 50;
+    const levels = Math.max(1, ...(d.rungs || []).map((r) => Number(r[1]) || 0)) + 1;
+    const step = 30;
+    const bot = top + levels * step;
+    const W = x0 * 2 + gap * (n - 1);
+    const xs = Array.from({ length: n }, (_, i) => x0 + gap * i);
+    const lines = xs.map((x) => `<line x1="${x}" y1="${top}" x2="${x}" y2="${bot}"/>`).join('');
+    const rungs = (d.rungs || []).map(([i, h]) => (xs[i] != null && xs[i + 1] != null ? `<line x1="${xs[i]}" y1="${top + h * step}" x2="${xs[i + 1]}" y2="${top + h * step}"/>` : '')).join('');
+    const label = (t, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${String(t).length > 5 ? 14 : 16}">${e(t)}</text>`;
+    return `<svg class="amida" viewBox="0 0 ${W} ${bot + 44}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="アミダくじ">
+      <rect x="0" y="0" width="${W}" height="${bot + 44}" rx="12" class="am-bg"/>
+      <g class="am-top">${(d.tops || []).map((t, i) => label(t, xs[i], 30)).join('')}</g>
+      <g class="am-lines">${lines}${rungs}</g>
+      <g class="am-bot">${(d.bottoms || []).map((t, i) => label(t, xs[i], bot + 30)).join('')}</g></svg>`;
+  };
+
+  // ---------------------------------------------------------
   // 効果音（音源なしで鳴る簡易シンセ）
   // ---------------------------------------------------------
   let actx = null;

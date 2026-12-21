@@ -783,6 +783,8 @@ io.on('connection', (socket) => {
     socket.on('player:tap', withPid((pid, p) => engine.tapMark(pid, p)));
     socket.on('player:submitSheet', withPid((pid, p) => engine.submitSheet(pid, p)));
     socket.on('player:rush', withPid((pid, p) => engine.rushAnswer(pid, p)));
+    socket.on('player:hunt', withPid((pid, p) => engine.huntAnswer(pid, p)));
+    socket.on('player:accuse', withPid((pid, p) => engine.huntAccuse(pid, p)));
     socket.on('player:cheer', withPid((pid, p) => sendCheer(pid, p)));
   }
 

@@ -33,7 +33,7 @@
     }
     return g.questions.filter((q) => !q.spare).length;
   };
-  const MODE_LABEL = { host: '1問ずつ（運営が進行）', sheet: 'まとめて回答（全問表示・提出）', rush: 'スピード回答（個人が連続回答）' };
+  const MODE_LABEL = { host: '1問ずつ（運営が進行）', sheet: 'まとめて回答（全問表示・提出）', rush: 'スピード回答（個人が連続回答）', hunt: '謎解き捜査（地図・資料・謎 → 告発）' };
   const QTYPE_LABEL = { choice: '選択式（4択・10択など）', tap: '画像タップ（間違い探し）', text: '文字入力', grid: '盤面うめ（覚えた盤面のマスを埋める）' };
 
   // ---------------------------------------------------------
@@ -361,16 +361,19 @@
       <button class="btn sm" data-live="autoPilot" data-on="0">手動にする</button></div>`;
   }
 
-  // 「本番スタート」「最終ランキングをはじめる」は押し間違いがないように確認する
+  // 「本番スタート」「部隊ランキングをはじめる」などは押し間違いがないように確認する
   function confirmStart() {
     const na = A && A.nextAction;
     if (!na || !na.start) return true;
     const rh = A.live.rehearsal && A.live.rehearsal.on;
+    const from = A.live.sceneIndex + 1;
+    const stop = C.scenes.find((x, i) => i > from && x.manualStart);
+    const until = stop ? `「${stop.title}」の前で止まります` : '最後まで自動で進みます';
     if (A.live.sceneIndex === 0) {
       return confirm(rh ? 'リハーサルを始めます（本番スタートの練習）。よろしいですか？'
-        : '本番をスタートします。\nここから自動で進みます（最終ランキングの前で止まります）。よろしいですか？');
+        : `本番をスタートします。\nここから自動で進みます（${until}）。よろしいですか？`);
     }
-    return confirm(`${na.label.replace(/^「|」をはじめる$/g, '')} をはじめます。よろしいですか？\n（ここからエンディングまで自動で進みます）`);
+    return confirm(`${na.label.replace(/^「|」をはじめる$/g, '')} をはじめます。よろしいですか？\n（${stop ? `ここから自動で進み、${until}` : `ここから${until}`}）`);
   }
 
   // 「本番スタート」などの説明：次に止まるところまでの予定時間
@@ -590,6 +593,15 @@
               return `<td><span class="${a ? '' : 'muted'}">${esc(label)}</span> ${mark}${q.type === 'choice' ? `<br>${proxySelect(q, sid, a ? a.value : null)}` : ''}</td>`;
             }).join('')}</tr>`;
         }).join('')}</table></div>`;
+    } else if (g.mode === 'hunt') {
+      const H = d.hunt || {};
+      const puzzles = qs.filter((q) => !q.final);
+      const rows = subjects.map((pid) => [pid, H[pid] || { solved: [], wrong: 0, accused: null }])
+        .sort((a, b) => (a[1].accused ? a[1].accused.order || 99 : 99) - (b[1].accused ? b[1].accused.order || 99 : 99) || b[1].solved.length - a[1].solved.length);
+      body += `<div class="box scroll"><table class="t"><tr><th>参加者</th>${puzzles.map((q, i) => `<th title="${esc(q.title || '')}">謎${i + 1}</th>`).join('')}<th>×</th><th>告発</th></tr>
+        ${rows.map(([pid, r]) => `<tr><td>${esc((person(pid) || {}).name || pid)}</td>${puzzles.map((q) => `<td>${r.solved.includes(q.id) ? '<span class="tag ok">◯</span>' : '<span class="muted">-</span>'}</td>`).join('')}
+          <td class="mono">${r.wrong || 0}</td><td>${r.accused ? `${r.accused.order ? `<b>#${r.accused.order}</b> ` : ''}<span class="${maskCls}">${esc(r.accused.value)}</span>${showAnswers ? (r.accused.correct ? ' <span class="tag ok">当たり</span>' : ' <span class="tag ng">はずれ</span>') : ''}${r.accused.mode === 'last' ? ' <span class="muted">（残りわずか）</span>' : ''}` : '<span class="muted">-</span>'}</td></tr>`).join('')}</table>
+        <div class="muted" style="font-size:11px;margin-top:6px">謎は1つ ${puzzles[0] ? Number(puzzles[0].points) || 0 : 0} COIN（その場で入る）。告発の当たり外れと早さボーナスは、次の映像（Vol.6）に進んだときに入ります（「正解を表示」で当たり・はずれが見えます）</div></div>`;
     } else if (g.mode === 'rush') {
       const rows = Object.entries(d.rush).sort((a, b) => b[1].correct - a[1].correct);
       body += `<div class="box scroll"><table class="t"><tr><th>参加者</th><th>正解</th><th>回答</th><th>状態</th></tr>
@@ -963,7 +975,7 @@
   // =========================================================
   function gamesHTML() {
     selGame = Math.min(selGame, C.games.length - 1);
-    const list = C.games.map((g, i) => `<button class="game-tab ${i === selGame ? 'on' : ''}" data-selgame="${i}"><small>${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム' : '個人'} ・ ${esc({ host: '1問ずつ', sheet: 'まとめて', rush: 'スピード' }[g.mode] || '')}</small>${esc(g.title)}<small>${g.questions.length}問</small></button>`).join('');
+    const list = C.games.map((g, i) => `<button class="game-tab ${i === selGame ? 'on' : ''}" data-selgame="${i}"><small>${esc(g.code)} ・ ${g.scope === 'team' ? 'チーム' : '個人'} ・ ${esc({ host: '1問ずつ', sheet: 'まとめて', rush: 'スピード', hunt: '謎解き' }[g.mode] || '')}</small>${esc(g.title)}<small>${g.questions.length}問</small></button>`).join('');
     return `<h1>ゲーム管理 <small>問題・選択肢・正解・配点・制限時間・画像をここで変更（自動保存）</small></h1>
       <div class="games-layout"><div>${list}
         <div class="box" style="margin-top:10px"><div class="muted" style="font-size:12px;margin-bottom:6px">ゲームを追加</div>

@@ -310,3 +310,73 @@ p.fast-line { margin: 10px 0 0; font-size: 14px; color: var(--gold, #d6b46a); }
 .drum-ph .dr-i { display: block; font-size: 44px; }
 .drum-ph small { display: block; font-size: 13px; font-weight: 600; color: var(--muted, #aaa); margin-top: 4px; }
 @keyframes drumPh { from { transform: scale(1); } to { transform: scale(1.04); } }
+
+/* ---- FINAL MISSION（謎解き捜査） ---- */
+.hunt-status .hs-row { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.hunt-status .hs-n { display: flex; align-items: baseline; gap: 4px; }
+.hunt-status .hs-n b { font-family: var(--mono); font-size: 30px; color: var(--gold-hi); }
+.hunt-status .hs-n small { font-size: 12px; color: var(--muted, #b7a585); }
+.hunt-status .hs-acc { margin-left: auto; text-align: right; }
+.hunt-status .hs-dots { display: flex; gap: 6px; margin-top: 10px; }
+.hunt-status .hs-dots i { flex: 1; height: 8px; border-radius: 4px; background: rgba(214,180,106,.15); border: 1px solid rgba(214,180,106,.35); }
+.hunt-status .hs-dots i.on { background: var(--gold-grad); border-color: var(--gold-hi); }
+.hunt-banner { margin: -4px 0 12px; padding: 10px 12px; border-radius: 12px; font-weight: 900; font-size: 14px; text-align: center; background: rgba(214,180,106,.14); border: 1.5px solid var(--gold); color: var(--gold-hi); }
+.hunt-banner.last { background: rgba(208,80,63,.16); border-color: var(--danger); color: #ff9a8c; animation: huntPulse 1.2s ease-in-out infinite; }
+@keyframes huntPulse { 50% { box-shadow: 0 0 18px rgba(208,80,63,.55); } }
+.hunt-tabs { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 12px; padding: 6px; border-radius: 14px; background: rgba(10,8,5,.92); border: 1px solid var(--line); }
+.hunt-tabs button { padding: 10px 2px; border-radius: 10px; border: 1px solid rgba(214,180,106,.3); background: rgba(214,180,106,.06); color: var(--text); font-weight: 900; font-size: 13px; cursor: pointer; }
+.hunt-tabs button.on { background: var(--gold-grad); color: var(--ink); border-color: var(--gold-hi); }
+.hunt-tabs button.hot:not(.on) { border-color: var(--danger); color: #ff9a8c; animation: huntPulse 1.2s ease-in-out infinite; }
+.hunt-q .hq-head, .hunt-pin .hq-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.hunt-q .hq-head b, .hunt-pin .hq-head b { font-family: var(--serif); font-size: 18px; color: var(--gold-hi); }
+.hunt-q .hq-head .pill { margin-left: auto; }
+.hq-no { font-family: var(--mono); font-weight: 900; font-size: 12px; color: var(--ink); background: var(--gold-grad); border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+.hq-where { font-size: 12px; color: var(--gold); margin-bottom: 6px; }
+.hunt-q .q-prompt { font-size: 16px; line-height: 1.6; }
+.hq-img { width: 100%; border-radius: 10px; margin: 6px 0; }
+.hq-diagram { margin: 8px 0; }
+.hq-diagram svg.amida { width: 100%; height: auto; display: block; }
+.hq-hint { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 14px; font-weight: 700; background: rgba(108,194,138,.1); border: 1px solid rgba(108,194,138,.4); color: #bfe8cc; }
+.hq-hint.wait { background: transparent; border-style: dashed; color: var(--muted, #b7a585); font-weight: 600; }
+.hq-input { display: flex; gap: 8px; margin-top: 12px; }
+.hq-input input.txt { flex: 1; min-width: 0; font-size: 18px; padding: 12px; }
+.hq-input .btn { width: auto; flex: none; padding: 12px 18px; font-size: 16px; }
+.hunt-q.solved { padding-top: 12px; padding-bottom: 12px; opacity: .95; }
+.hunt-q.solved .hq-ans { font-size: 15px; }
+.hunt-q.solved .hq-ans b { color: var(--ok); font-size: 18px; }
+.hq-fact { margin-top: 6px; font-size: 13px; line-height: 1.6; color: #e9dcbf; }
+.hq-sum { font-size: 14px; padding: 4px 0; border-bottom: 1px dashed rgba(214,180,106,.2); }
+.hunt-go .big { margin-bottom: 10px; }
+.hunt-lock { position: sticky; top: 64px; z-index: 4; }
+.hunt-map .hm-svg svg { width: 100%; height: auto; display: block; touch-action: manipulation; }
+.hm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.hm-chips button { padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(214,180,106,.4); background: rgba(214,180,106,.06); color: var(--text); font-weight: 800; font-size: 13px; cursor: pointer; }
+.hm-chips button.seen { color: var(--gold); }
+.hm-chips button.on { background: var(--gold-grad); color: var(--ink); border-color: var(--gold-hi); }
+.hunt-pin { border-width: 2px; }
+.hunt-pin .hp-detail { white-space: pre-line; line-height: 1.7; font-size: 15px; margin: 0; }
+.hunt-accuse h2 { margin-top: 4px; }
+.hunt-accuse .q-prompt { font-size: 17px; }
+.hunt-accused .big.gold { font-size: 28px; }
+
+/* 地図・アミダ（SVG） */
+svg.case-map .cm-bg { fill: #0d0b08; stroke: rgba(214,180,106,.5); stroke-width: 2; }
+svg.case-map .cm-room { fill: rgba(214,180,106,.07); stroke: #b8954f; stroke-width: 3; }
+svg.case-map .cm-inner { fill: rgba(214,180,106,.16); stroke: #d6b46a; stroke-width: 2; stroke-dasharray: 8 6; }
+svg.case-map .cm-corr { fill: rgba(255,255,255,.04); stroke: rgba(214,180,106,.35); stroke-width: 2; stroke-dasharray: 4 6; }
+svg.case-map .cm-dim { fill: rgba(255,255,255,.03); stroke: rgba(214,180,106,.25); stroke-width: 2; }
+svg.case-map .cm-label { fill: #f0dfb6; font-weight: 800; }
+svg.case-map .cm-label.inner { fill: #f6e7bf; }
+svg.case-map .cm-label.dim, svg.case-map .cm-label.corr { fill: rgba(240,223,182,.55); }
+svg.case-map .cm-camlb { fill: #b7a585; font-weight: 700; font-family: monospace; }
+svg.case-map .cm-pin { cursor: pointer; }
+svg.case-map .cm-pin .hit { fill: transparent; }
+svg.case-map .cm-pin .dot { fill: #d6b46a; stroke: #2a1f0e; stroke-width: 3; }
+svg.case-map .cm-pin text { fill: #1b140a; font-weight: 900; font-family: monospace; pointer-events: none; }
+svg.case-map .cm-pin.seen .dot { fill: #8e7a52; }
+svg.case-map .cm-pin.on .dot { fill: #ff6b57; stroke: #fff2d6; stroke-width: 4; }
+svg.case-map .cm-pin.on text { fill: #fff; }
+svg.amida .am-bg { fill: rgba(0,0,0,.35); stroke: rgba(214,180,106,.4); }
+svg.amida .am-lines line { stroke: #e7cf93; stroke-width: 4; stroke-linecap: round; }
+svg.amida text { fill: #f3e4bd; font-weight: 800; }
+svg.amida .am-top text { fill: #ffd98a; }
