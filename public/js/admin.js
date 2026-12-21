@@ -622,8 +622,13 @@
     const joined = C.participants.filter((p) => A.live.logins[p.id]).length;
     const bgm = A.live.bgm || {};
     const unlocked = A.live.evidenceUnlocked || [];
+    const jq = A.joinQr || {};
+    const jqLeft = jq.on ? Math.max(1, Math.round((jq.until - Date.now()) / 60000)) : 0;
     return `<div class="row" style="justify-content:space-between"><span>👥 オンライン <b>${online}</b> / 登録済み ${joined} / ${C.participants.length}</span>
         <span class="muted mono" style="font-size:11px">${esc((INFO.joinUrl || '').replace(/^https?:\/\//, ''))}</span></div>
+      <div class="row" style="gap:8px;align-items:center;margin-top:6px">${jq.on
+        ? `<span class="chip on">📱 会場画面にログインQRを表示中（あと約${jqLeft}分）</span><button class="btn xs" data-live="joinQr" data-on="0">QRを消す</button>`
+        : `<button class="btn xs" data-live="joinQr" data-on="1" title="スマホがつながらなくなった人が、会場画面の QR から入り直せます（名前を選ぶだけで COIN はそのまま）">📱 会場画面にログインQRを出す（10分）</button>`}</div>
       <div class="chips" style="margin:8px 0">${C.participants.map((p) => `<span class="chip" title="${esc(p.name)}"><span class="dot ${A.online[p.id] ? 'on' : ''}"></span> ${esc(p.name)}</span>`).join('')}</div>
       <div class="muted" style="font-size:12px">♪ BGM：${bgm.file ? esc(bgm.file) + (bgm.next ? ` → ${esc(bgm.next)}` : '') : '停止中'}</div>
       <h3>証拠ファイル（クリックで公開/非公開）</h3><div class="chips">${C.evidence.map((e) => `<span class="chip ${unlocked.includes(e.id) ? 'on' : ''}" data-ev="${esc(e.id)}" title="${esc(e.title)}">${esc(e.id)}</span>`).join('')}</div>`;
@@ -702,6 +707,7 @@
       case 'autoPilot':
         if (b.dataset.on !== '1' && !confirm('自動進行を止めて、運営が「次へ」を押して進める形にしますか？')) break;
         await act('autoPilot', { on: b.dataset.on === '1' }); break;
+      case 'joinQr': await act('joinQr', { on: b.dataset.on === '1' }); break;
       case 'extend': await act('extend', { sec: Number(b.dataset.sec) }); break;
       case 'stopTimer': if (confirm('タイマーを停止しますか？（時間切れ処理は行われません）')) await act('stopTimer'); break;
       case 'do': await act('do', { id: b.dataset.id }); break;

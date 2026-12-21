@@ -597,11 +597,33 @@ function adminContent() {
   };
 }
 
+// 会場画面の隅に出す「ログインし直す人はこちら」の QR。
+// インターネット公開の URL は、アプリを起動し直したときやトンネルがつなぎ直したときに変わり、スマホがつながらなくなる。
+// 本番の途中でそうなったら自動で 5 分出す（運営画面のボタンでも出す・消すができる）
+let joinQrUntil = 0;
+let joinQrTimer = null;
+let joinQrManual = false;
+function setJoinQr(ms, manual = false) {
+  clearTimeout(joinQrTimer);
+  joinQrUntil = ms > 0 ? Date.now() + ms : 0;
+  joinQrManual = ms > 0 && manual;
+  if (ms > 0) joinQrTimer = setTimeout(() => { joinQrUntil = 0; engine.changed(); }, ms);
+  engine.changed();
+}
+// 本番の途中か（本番スタート後で、ログイン待機などのロビーではない）
+function showInProgress() {
+  const s = engine.scene();
+  return !!(store.live.eventStartedAt && s && s.type !== 'lobby');
+}
+
 function flush() {
   flushTimer = null;
   const scores = engine.scores();
   const pub = engine.publicView(scores);
   pub.joinUrl = baseUrl() + '/play';
+  // 自動で出すのは、インターネット公開の URL が決まってから（つなぎ直しの途中は出さない）。
+  // 運営がボタンで出したときは、トンネルが使えなくても会場 Wi-Fi 用の URL で出す
+  pub.joinQr = joinQrUntil > Date.now() && (!TUNNEL || !!tunnelUrl || joinQrManual);
   let kids = null;
   let admin = null;
   let content = null;
@@ -609,7 +631,7 @@ function flush() {
   for (const socket of io.sockets.sockets.values()) {
     const { role, pid } = socket.data;
     if (role === 'admin') {
-      admin = admin || engine.adminLive(scores);
+      if (!admin) { admin = engine.adminLive(scores); admin.joinQr = { on: pub.joinQr, until: joinQrUntil }; }
       if (contentDirty) { content = content || adminContent(); socket.emit('content', content); }
       socket.emit('view', pub);
       socket.emit('admin', admin);
@@ -915,6 +937,8 @@ function adminAction(a) {
       engine.changed();
       return {};
     }
+    // 会場画面の隅にログイン用の QR を出す（10分）・消す
+    case 'joinQr': setJoinQr(a.on ? 10 * 60 * 1000 : 0, true); return {};
     case 'resetLive': engine.clearTimer(); store.resetLive(); relogConnected(); engine.rebuildKeyIndex(); engine.bots.reset(); engine.gotoScene(0); engine.contentChanged(); return {};
     // リハーサル：始める・終えるときに進行・回答・COIN を消して、ロビーに戻す。
     // スマホのログイン（アバター）はそのまま。消す前の状態は data/ に自動でバックアップされる。企画内容（問題・名簿・写真）もそのまま。
@@ -981,7 +1005,10 @@ server.listen(PORT, () => {
       port: PORT,
       binDir: path.join(__dirname, 'bin'),
       onUrl: (u) => {
+        const prev = tunnelUrl;
         tunnelUrl = u;
+        // 本番の途中で URL が決まった・変わった（起動し直し／つなぎ直し）→ 会場画面の隅に QR を 5 分出す
+        if (u && u !== prev && showInProgress()) setJoinQr(5 * 60 * 1000);
         if (u) {
           console.log('');
           console.log(`  ✅ インターネット公開中： ${u}/play`);

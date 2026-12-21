@@ -123,6 +123,10 @@
     syncPhoneBg();
     renderTop();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    // サイドミッションがないときは「資料」のタブ（捜査資料だけ）
+    const mTab = document.querySelector('#tabs button[data-tab="missions"]');
+    const mLabel = (ME.missions || []).length ? '<span>🗝️</span>ミッション' : '<span>📁</span>資料';
+    if (mTab && mTab.innerHTML !== mLabel) mTab.innerHTML = mLabel;
     const html = (V.rehearsal ? '<div class="rh-strip">🎬 リハーサル中（本番ではありません）</div>' : '')
       + (tab === 'play' ? playView() + (V.cheers ? cheerCard() : '') : tab === 'missions' ? missionsView() : tab === 'passport' ? passportView() : tab === 'coin' ? coinView() : teamView());
     if (html !== lastKey) {
@@ -715,6 +719,7 @@
 
   function missionsView() {
     const ms = ME.missions || [];
+    if (!ms.length) return evidenceCard(true);
     return `<div class="card"><h3>PERSONAL MISSIONS</h3>${ms.length ? ms.map((m) => `<div style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,.08)">
         <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(m.title)}</b><span class="pill ${m.done ? 'ok' : 'gold'}">${m.done ? '達成 ✓' : '+' + m.coin + ' COIN'}</span></div>
         <div class="muted" style="font-size:14px;margin-top:6px;line-height:1.5">${esc(m.description || '')}</div></div>`).join('') : '<p class="muted">現在あなたへの秘密ミッションはありません</p>'}

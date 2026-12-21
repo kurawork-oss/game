@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const { io } = require('socket.io-client');
-const { seedContent, TOY_RULES, TOY_NAV, TOY_NAV_OLD, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES, CASE_SCENE_SEC, ENDING_ROLL_SEC, FINAL_EVIDENCE } = require('../lib/seed');
+const { seedContent, TOY_RULES, TOY_NAV, TOY_NAV_OLD, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES, CASE_SCENE_SEC, ENDING_ROLL_SEC, FINAL_EVIDENCE, CASE_GAME } = require('../lib/seed');
 
 const PORT = 4000 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
@@ -118,7 +118,11 @@ const waitFor = async (fn, label, ms = 4000) => {
   for (const e of legacy.evidence) { e.title = '旧 ' + e.id; e.detail = 'FILE X'; }
   legacy.evidence.find((e) => e.id === 'E-03').image = 'my_photo.png';
   legacy.characters.find((x) => x.id === 'hayato').role = '案内AI（H-01）';
-  legacy.missions.find((x) => x.id === 'mi2').title = '合言葉「FILE X は無事」を誰かに言わせろ';
+  legacy.missions = [
+    { id: 'mi1', title: '他チームの3人と握手せよ', description: '任務中・移動中に他部隊のエージェント3人と握手する。達成したら運営に申告。', coin: 10, assignees: [] },
+    { id: 'mi2', title: '合言葉「FILE X は無事」を誰かに言わせろ', description: '自分から言ってはいけない。会話で自然に引き出すこと。', coin: 15, assignees: [] },
+    { id: 'mi3', title: '運営が足した任務', description: '', coin: 5, assignees: [] },
+  ];
   // リハーサル2回目の前のデータ：間違い探しは捜索5分30秒・順位ボーナスなし／MISSION 04 は以前の3盤面／Vol.1 は 3分／MISSION 03 の背景動画なし
   legacyToy.timeLimit = 330; delete legacyToy.rankBonus;
   legacy.scenes.find((x) => x.gameId === 'g_toy').duration = 495;
@@ -324,6 +328,51 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(/本番の準備/.test(ug.hunt.map.pins.find((x) => x.id === 'm7').detail), 'ピン7：本番の準備');
     console.log('✓ FINAL MISSION：「AI に質問してもOK」・推理メモ・推理のまとめ を保存済みデータに追加（運営の書きかえはそのまま）');
   }
+  // ---------- FINAL の謎「棚の重さ」：前の版（20点）→ Vol.1 の映像と同じ 16点 に（運営の書きかえはそのまま・本番の捜査中は次の起動で） ----------
+  {
+    const TMP16 = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-p16-'));
+    const c = seedContent();
+    const ids = [...fs.readFileSync(path.join(__dirname, '..', 'lib', 'store.js'), 'utf8').matchAll(/id: '(20\d\d-\d\d-\d\d-[a-z0-9-]+)'/g)].map((m) => m[1]);
+    c.upgradesApplied = ids.filter((id) => id !== '2026-12-22-final-prize16');
+    const g = c.games.find((x) => x.id === 'g_case');
+    const q1 = g.questions.find((q) => q.id === 'case_p1');
+    const lb = (t) => t.replace(/85\.98 lb/g, '106.26 lb');
+    q1.prompt = lb(q1.prompt);
+    q1.answer = '20\n20点\n20こ\n20個\n二十\n二十点\nにじゅう\n20品';
+    q1.hints[1] = '1 lb ＝ 約 0.4536 kg。106.26 lb ≒ 48.2 kg。(48.2 − 2.2) ÷ 2.3 ＝ ？';
+    q1.explanation = '106.26 ポンドは約 48.2kg。板の 2.2kg を引くと 46kg、÷ 2.3kg ＝ 20点。景品は20点とも棚にのったまま！ 消えたのは在庫画面の「数字」だけだった。（豆知識：1ポンドは、ちょうど 0.45359237kg と決められている）';
+    q1.lead = '運営が書いたメモ';
+    const m2 = g.hunt.map.pins.find((x) => x.id === 'm2');
+    m2.detail = lb(m2.detail);
+    const e3 = c.evidence.find((e) => e.id === 'E-03');
+    e3.detail = lb(e3.detail);
+    fs.writeFileSync(path.join(TMP16, 'content.json'), JSON.stringify(c));
+    const run = () => require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const st = new Store(); process.stdout.write(JSON.stringify(st.content));`],
+    { env: { ...process.env, DATA_DIR: TMP16, MEDIA_DIR: path.join(TMP16, 'media') }, encoding: 'utf8' });
+    // 本番の FINAL MISSION の捜査中は入れ替えない
+    const iCase = c.scenes.findIndex((x) => x.gameId === 'g_case');
+    fs.writeFileSync(path.join(TMP16, 'live.json'), JSON.stringify({ sceneIndex: iCase, sceneStartedAt: Date.now() - 60000, phase: 'play', eventStartedAt: Date.now() - 3000000, games: {}, ledger: [] }));
+    const r0 = run();
+    assert.strictEqual(r0.status, 0, r0.stderr);
+    assert.ok(!JSON.parse(r0.stdout).upgradesApplied.includes('2026-12-22-final-prize16'), '捜査中は次の起動で');
+    fs.unlinkSync(path.join(TMP16, 'live.json'));
+    const r = run();
+    assert.strictEqual(r.status, 0, r.stderr);
+    const u = JSON.parse(r.stdout);
+    assert.ok(u.upgradesApplied.includes('2026-12-22-final-prize16'));
+    const ug = u.games.find((x) => x.id === 'g_case');
+    const sq = CASE_GAME.questions.find((q) => q.id === 'case_p1');
+    const uq = ug.questions.find((q) => q.id === 'case_p1');
+    for (const k of ['prompt', 'answer', 'explanation']) assert.strictEqual(uq[k], sq[k], `謎1の ${k} を 16点 に`);
+    assert.strictEqual(uq.hints[1], sq.hints[1], 'ヒント2も 16点 に');
+    assert.strictEqual(uq.lead, '運営が書いたメモ', '運営が書いたものはそのまま');
+    assert.ok(uq.answer.split('\n').includes('16') && !uq.answer.split('\n').includes('20'));
+    assert.ok(/85\.98 lb/.test(ug.hunt.map.pins.find((x) => x.id === 'm2').detail), '地図のピンも 85.98 lb');
+    assert.ok(/85\.98 lb/.test(u.evidence.find((e) => e.id === 'E-03').detail) && !/106\.26/.test(u.evidence.find((e) => e.id === 'E-03').detail), '資料 E-03 も');
+    console.log('✓ FINAL の謎「棚の重さ」：保存済みデータの 20点 → Vol.1 の映像と同じ 16点 に（運営の書きかえはそのまま・捜査中は次の起動で）');
+  }
 
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
@@ -522,7 +571,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
     assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
     assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
-    assert.ok(!/FILE X/.test(C().missions.find((x) => x.id === 'mi2').title));
+    assert.deepStrictEqual(C().missions.map((m) => m.id), ['mi3'], 'サイドミッション2つ（握手・合言葉）は外す。運営が足したものはそのまま');
     const end = C().scenes.find((s) => s.type === 'ending');
     assert.strictEqual(end.video, '', 'エンディングは動画なし（黒い画面のエンドロール）');
     assert.strictEqual(end.bgm, 'bgm_ending.mp3');
@@ -1323,13 +1372,25 @@ const waitFor = async (fn, label, ms = 4000) => {
     const g = content.games.find((x) => x.id === 'g_case');
     const ok = (id, v) => eng.evaluate(g, g.questions.find((q) => q.id === id), v).correct;
     const yes = [['case_final', 'AIハヤト'], ['case_final', 'ＡＩ　はやと'], ['case_final', 'AIハヤトくん'], ['case_final', '案内ＡＩ・ハヤト'], ['case_final', 'エーアイ・ハヤト'],
-      ['case_p1', '２０'], ['case_p1', 'にじゅう'], ['case_p2', 'サーバ'], ['case_p2', 'Server Room'], ['case_p3', 'SYSー0318'], ['case_p3', 'sys－0318'],
+      ['case_p1', '１６'], ['case_p1', 'じゅうろく'], ['case_p1', '16点'], ['case_p2', 'サーバ'], ['case_p2', 'Server Room'], ['case_p3', 'SYSー0318'], ['case_p3', 'sys－0318'],
       ['case_p4', '0名'], ['case_p4', '〇'], ['case_p4', '０人'], ['case_p5', 'ボクノシワザ'], ['case_p5', 'ぼくのしわざだ'], ['case_p6', 'けいひん欲しい']];
     const no = [['case_final', 'はやと'], ['case_final', 'ハヤト'], ['case_final', 'HAYATO'], ['case_final', 'SYS-0318'], ['case_final', '案内AI'], ['case_final', 'AI'],
-      ['case_p1', '21'], ['case_p2', '司令室'], ['case_p3', '0312'], ['case_p4', '1'], ['case_p5', 'ぼやおひわぎ']];
+      ['case_p1', '17'], ['case_p1', '20'], ['case_p2', '司令室'], ['case_p3', '0312'], ['case_p4', '1'], ['case_p5', 'ぼやおひわぎ']];
     for (const [id, v] of yes) assert.ok(ok(id, v), `${id}「${v}」は正解`);
     for (const [id, v] of no) assert.ok(!ok(id, v), `${id}「${v}」は不正解`);
     console.log('✓ FINAL MISSION の答えの書き方（0名・SYSー0318・AIハヤトくん などは正解／はやと・ハヤト・SYS-0318 だけでは不正解）');
+  }
+
+  // ---------- 会場画面の「つながらない人は読み直してね」QR（運営画面のボタンで出す・消す） ----------
+  {
+    assert.ok(!view.state.view.joinQr && !(A().joinQr || {}).on, 'ふだんは出さない');
+    await act('joinQr', { on: true });
+    await waitFor(() => view.state.view.joinQr, 'QR を出す');
+    assert.ok(A().joinQr.on && A().joinQr.until - Date.now() > 9 * 60 * 1000, '運営画面：表示中（10分）');
+    assert.ok(/\/play$/.test(view.state.view.joinUrl), 'QR は参加用の URL');
+    await act('joinQr', { on: false });
+    await waitFor(() => !view.state.view.joinQr, 'QR を消す');
+    console.log('✓ 会場画面のログインQR（途中で URL が変わったとき用）：運営画面のボタンで出す（10分）・消す');
   }
 
   admin.close(); view.close();

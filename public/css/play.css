@@ -396,3 +396,6 @@ svg.amida .am-bg { fill: rgba(0,0,0,.35); stroke: rgba(214,180,106,.4); }
 svg.amida .am-lines line { stroke: #e7cf93; stroke-width: 4; stroke-linecap: round; }
 svg.amida text { fill: #f3e4bd; font-weight: 800; }
 svg.amida .am-top text { fill: #ffd98a; }
+
+/* スマホだけ：つながらないまま（アプリの起動し直しで URL が変わったなど）のときの案内 */
+body.offline::before { content: '通信が切れています… 再接続中（つながらないときは、会場画面の QR を読み直して名前を選んでね）'; font-size: 12px; line-height: 1.35; padding: 6px 10px; }
