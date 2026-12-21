@@ -352,6 +352,16 @@ p.fast-line { margin: 10px 0 0; font-size: 14px; color: var(--gold, #d6b46a); }
 .hunt-q.solved .hq-ans b { color: var(--ok); font-size: 18px; }
 .hq-fact { margin-top: 6px; font-size: 13px; line-height: 1.6; color: #e9dcbf; }
 .hq-sum { font-size: 14px; padding: 4px 0; border-bottom: 1px dashed rgba(214,180,106,.2); }
+.hq-lead { margin-top: 6px; padding: 8px 10px; border-radius: 10px; font-size: 13.5px; line-height: 1.6; font-weight: 700; color: var(--gold-hi); background: rgba(214,180,106,.1); border-left: 3px solid var(--gold); }
+.hunt-tip { margin: 0 0 12px; padding: 9px 12px; border-radius: 12px; font-size: 13.5px; font-weight: 800; text-align: center; color: #cfe6ff; background: rgba(91,127,196,.16); border: 1.5px solid rgba(120,160,230,.55); }
+.hunt-memo h3 { margin: 0 0 8px; }
+.hunt-memo .hm-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dashed rgba(214,180,106,.2); font-size: 13.5px; line-height: 1.55; }
+.hunt-memo .hm-row:last-of-type { border-bottom: 0; }
+.hunt-memo .hm-row p { margin: 2px 0 0; }
+.hunt-memo .hm-row.on b { color: var(--gold-hi); }
+.hunt-memo .hm-no { flex: 0 0 auto; align-self: flex-start; font-size: 11px; font-weight: 900; padding: 2px 7px; border-radius: 8px; border: 1px solid rgba(214,180,106,.5); color: var(--gold); }
+.hunt-memo .hm-row.on .hm-no { background: var(--gold); color: #1a1408; }
+.hunt-concl { margin: 10px 0; padding: 12px; border-radius: 12px; font-size: 14.5px; line-height: 1.65; font-weight: 800; text-align: left; color: #fff3d6; background: linear-gradient(135deg, rgba(208,80,63,.28), rgba(214,180,106,.18)); border: 1.5px solid var(--gold); }
 .hunt-go .big { margin-bottom: 10px; }
 .hunt-lock { position: sticky; top: 64px; z-index: 4; }
 .hunt-map .hm-svg svg { width: 100%; height: auto; display: block; touch-action: manipulation; }

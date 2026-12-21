@@ -448,6 +448,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   await waitFor(() => P.p01.state.me.play.hunt.solved[hq[0].id], 'solve shared with the team');
   assert.strictEqual(P.p01.state.me.play.hunt.solved[hq[0].id].byName, 'あいと', '解いた人の名前がチームに出る');
   assert.ok(P.p01.state.me.play.hunt.solved[hq[0].id].fact, 'チーム全員に解説が出る');
+  assert.ok(P.p01.state.me.play.hunt.solved[hq[0].id].lead, 'チーム全員に「わかったこと」（推理メモ）');
+  assert.strictEqual(P.p01.state.me.play.hunt.conclusion, '', '推理のまとめは全部解くまで出ない');
+  assert.ok(/AI に質問してもOK/.test(P.p01.state.view.game.hunt.tip), 'スマホに「AI に質問してもOK」');
+  assert.ok(!JSON.stringify(P.p01.state.view).includes(hg.hunt.conclusion.slice(0, 20)), '推理のまとめは会場画面に出さない');
   assert.ok(!P.p07.state.me.play.hunt.solved[hq[0].id], 'ほかのチームには出ない');
   r = await P.p05.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
   assert.ok(!r.ok && /代表者/.test(r.error), '代表者でない人は告発できない');
@@ -468,6 +472,8 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(coins('p10') - hBefore.p10, 60, '子供にもチームの COIN');
   await waitFor(() => P.p07.state.me.play.hunt.canAccuse === 'all', 'team can accuse after all puzzles');
   assert.strictEqual(P.p07.state.me.play.hunt.solved[hq[5].id].byName, '太田');
+  assert.ok(/SYS-0318/.test(P.p07.state.me.play.hunt.conclusion), '6つ全部解いたチームに「推理のまとめ」');
+  assert.ok(!P.p01.state.me.play.hunt.conclusion, 'ほかのチームには出ない');
   r = await P.p08.call('player:accuse', { gameId: 'g_case', value: '   ' });
   assert.ok(!r.ok, '空の告発は受け付けない');
   r = await P.p08.call('player:accuse', { gameId: 'g_case', value: 'ＡＩ　はやと' });
