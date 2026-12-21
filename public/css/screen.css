@@ -92,6 +92,8 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .lobby-team h3 small { font-family: var(--mono); font-size: 18px; color: var(--muted); letter-spacing: .1em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-chip { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: 12px; font-size: 26px; font-weight: 700; opacity: .28; filter: grayscale(1); transition: all .5s; }
 .agent-chip.joined { opacity: 1; filter: none; background: rgba(214,180,106,.07); }
+/* スマホを使わない子供：ログインを待たずに名前を見せる（チームのポイントは入る） */
+.agent-chip.nophone { opacity: .8; filter: none; }
 .agent-chip .avatar { font-size: 22px; }
 .agent-chip small { font-family: var(--mono); font-size: 15px; color: var(--muted); margin-left: auto; }
 
@@ -432,6 +434,10 @@ body.screen { overflow: hidden; background: #000; height: 100vh; }
 .board { flex: 1; display: grid; grid-auto-rows: 1fr; gap: 14px; }
 .board .cell { display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; font-size: 46px; font-weight: 900; letter-spacing: -.02em;
   background: rgba(14,12,8,.85); border: 2px solid rgba(214,180,106,.35); border-radius: 16px; animation: pop .4s both; }
+.board .cell { min-height: 0; }
+.board .cell.has-img { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 32px; }
+.board .cell img { flex: 1 1 auto; min-height: 0; max-height: 70%; max-width: 90%; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.board .cell span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .rv-list { flex: 1; display: grid; grid-template-rows: repeat(10, 1fr); gap: 8px; }
 .rv-row { display: grid; grid-template-columns: 90px 1fr 520px 110px; align-items: center; gap: 18px; padding: 6px 22px; font-size: 28px; animation: fadeUp .4s both; }
 .rv-row .q-num { font-size: 30px; }

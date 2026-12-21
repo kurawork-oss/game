@@ -256,13 +256,14 @@
     </div>`;
   }
   function lobbySlot() {
-    const comp = V.participants;
+    // ログイン人数はスマホを使う人だけ数える（子供・乳児はスマホを使わない）
+    const comp = V.participants.filter((p) => p.phone !== false);
     const joined = comp.filter((p) => p.joined).length;
     return `<div class="lobby-count">AGENTS ONLINE <b>${joined}</b> / ${comp.length}</div>
       <div class="lobby-teams">${V.teams.map((t) => `
         <div class="lobby-team panel" style="--team:${esc(t.color)}">
           <h3>${Z.emblem(t)}${esc(t.name)}<small>${esc(t.unit || '')}</small></h3>
-          ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined ? 'joined' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${esc(p.agentId || '')}</small></div>`).join('')}
+          ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined ? 'joined' : ''} ${p.phone === false ? 'nophone' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${p.phone === false ? (p.role === 'child' ? 'JUNIOR' : '') : esc(p.agentId || '')}</small></div>`).join('')}
         </div>`).join('')}</div>`;
   }
 
@@ -398,7 +399,7 @@
     const cols = Math.max(1, ...grid.map((r) => r.length));
     return `<div class="board-wrap">
       <div class="board-head"><span class="badge red">記憶タイム</span><span class="set-no">SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</span><span class="muted">名前と場所を覚えろ！</span></div>
-      <div class="board" style="grid-template-columns:repeat(${cols},1fr)">${grid.flatMap((r, ri) => r.map((name, ci) => `<div class="cell" style="animation-delay:${(ri * cols + ci) * 0.02}s">${esc(name)}</div>`)).join('')}</div>
+      <div class="board" style="grid-template-columns:repeat(${cols},1fr)">${grid.flatMap((r, ri) => r.map((name, ci) => `<div class="cell${g.images && g.images[name] ? ' has-img' : ''}" style="animation-delay:${(ri * cols + ci) * 0.02}s">${g.images && g.images[name] ? `<img src="${esc(g.images[name])}" alt="">` : ''}<span>${esc(name)}</span></div>`)).join('')}</div>
     </div>`;
   }
 
@@ -451,8 +452,8 @@
   function renderHost(g) {
     const q = g.question;
     if (!q) return '<div class="center-col"><div class="sub-title">問題がありません</div></div>';
-    const reveal = g.phase === 'reveal' || g.phase === 'result';
-    if (g.phase === 'result') return renderResults(g);
+    const reveal = (g.phase === 'reveal' || g.phase === 'result') && !g.secretAnswer;
+    if (g.phase === 'result') return g.secretAnswer ? renderSecretDone(g) : renderResults(g);
     const stats = g.stats;
     let footer = '<div class="progress" data-slot="progress"></div>';
     if (reveal && stats) {
@@ -465,7 +466,7 @@
       <div class="q-head anim-up"><div class="q-num">${g.sets && g.sets.qInSet ? `<small class="muted">SET ${g.sets.index + 1}/${g.sets.count}</small> Q${g.sets.qInSet}<span class="muted">/${g.sets.size}</span>` : `Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span>`}</div><div class="q-prompt">${esc(q.prompt)}</div></div>
       ${q.hasKidCard && !reveal ? '<div><span class="kid-banner">👀 演者のジェスチャーをよく見て！</span></div>' : ''}
       <div class="q-body">
-        ${q.type === 'tap' ? tapPairHTML(q, stats, reveal) : `${q.image ? `<div class="q-image" style="background-image:url('${esc(q.image)}')"></div>` : ''}${q.type === 'text' ? `<div class="center-col"><div class="sub-title">${reveal ? esc(q.answer) : 'スマホに答えを入力'}</div></div>` : optionsHTML(q, stats, reveal)}`}
+        ${q.type === 'tap' ? tapPairHTML(q, stats, reveal) : `${q.image ? `<div class="q-image" style="background-image:url('${esc(q.image)}')"></div>` : ''}${q.type === 'text' ? `<div class="center-col">${reveal ? `<div class="sub-title">${esc(q.answer)}</div>` : `<div class="big-title" style="font-size:150px;line-height:1">？</div><div class="sub-title">自分のスマホに答えを入力${g.secretAnswer ? '<br><span class="muted" style="font-size:.7em">決定できるのは1回だけ ・ 答えはこのあとの映像で</span>' : ''}</div>`}</div>` : optionsHTML(q, stats, reveal)}`}
       </div>
       ${reveal && q.explanation ? `<div class="explain">${esc(q.explanation)}</div>` : ''}
       <div class="q-foot">${footer}</div>
@@ -499,7 +500,7 @@
     const suspects = (g.suspects || []).map(C).filter(Boolean);
     const right = `<div class="side-box panel">
         ${suspects.length ? `<h3>SUSPECTS</h3><div class="suspects">${suspects.map((c) => `<div class="suspect">${Z.character(c)}<div>${esc(c.name)}</div><small>${esc(c.role || '')}</small></div>`).join('')}</div>` : ''}
-        ${g.showEvidence ? `<h3>EVIDENCE</h3><div class="ev-strip">${V.evidenceIds.map((id) => `<span class="ev-chip ${V.evidence.find((e) => e.id === id) ? '' : 'locked'}">${esc(id)}</span>`).join('')}</div>` : ''}
+        ${g.showEvidence ? `<h3>捜査資料</h3><div class="ev-strip">${V.evidenceIds.map((id) => { const e = V.evidence.find((x) => x.id === id); return `<span class="ev-chip ${e ? '' : 'locked'}">${esc(id.replace(/^E-/, ''))}${e ? ' ' + esc(e.title) : ''}</span>`; }).join('')}</div>` : ''}
         <h3>SUBMISSION</h3><div data-slot="submits"></div>
         ${g.phase === 'closed' ? '<div class="badge red" style="text-align:center">締切</div>' : ''}
       </div>`;
@@ -591,6 +592,13 @@
     }).join('');
   }
 
+  // ---- 答えを伏せたゲーム（犯人の特定）：答えは次の映像で ----
+  function renderSecretDone(g) {
+    const pr = g.progress || { answered: 0, total: 0 };
+    return `<div class="center-col"><div class="code-label">ANSWERS LOCKED</div><div class="big-title" style="font-size:96px">回答締切</div>
+      <div class="sub-title">回答 <b class="gold">${pr.answered}</b> / ${pr.total} 人</div><div class="sub-title muted">黒幕の正体は――このあとの映像で</div></div>`;
+  }
+
   // ---- 結果 ----
   function renderResults(g) {
     const rows = g.results || [];
@@ -607,7 +615,7 @@
       <div class="res-side">
         <div class="big-title" style="font-size:80px">MISSION<br>CLEAR</div>
         ${refHTML(g)}
-        ${ev.length ? `<div class="panel" style="padding:24px"><div class="code-label" style="font-size:22px">EVIDENCE ACQUIRED</div>${ev.map((e) => `<div style="font-size:30px;font-weight:800;margin-top:10px"><span class="gold mono">${esc(e.id)}</span> ${esc(e.title)}</div><div class="muted" style="font-size:22px">${esc(e.detail)}</div>`).join('')}</div>` : ''}
+        ${ev.length ? `<div class="panel" style="padding:24px"><div class="code-label" style="font-size:22px">EVIDENCE ACQUIRED</div>${ev.map((e) => `<div style="font-size:30px;font-weight:800;margin-top:10px"><span class="gold mono">${esc(e.id)}</span> ${esc(e.title)}</div><div class="muted" style="font-size:22px">${esc(String(e.detail || '').split('\n')[0])} ・ 内容はスマホで</div>`).join('')}</div>` : ''}
       </div>
     </div>`;
   }
@@ -1005,18 +1013,19 @@
     syncBgm();
   }
   bgm.addEventListener('ended', bgmGoNext);
-  // リハーサルの早送り中は、スタート時のBGMも速さに合わせて短く切り上げて次の曲へ（ゲームが曲より先に終わらないように）
+  // リハーサルの早送り中は、スタート時のBGMも速さに合わせて短く切り上げて次の曲へ（ゲームが曲より先に終わらないように）。
+  // ただし短すぎると聞き取れないので、最低 8 秒（曲がそれより短ければ最後まで）は流す
   const rhSpeed = () => (V && V.rehearsal ? Math.max(1, Number(V.rehearsal.speed) || 1) : 1);
+  const startCut = (d) => { const sp = rhSpeed(); return sp > 1 ? Math.min(d, Math.max(d / sp, 8)) : d; };
   bgm.addEventListener('timeupdate', () => {
-    const sp = rhSpeed();
-    if (bgmNext && sp > 1 && bgm.duration && bgm.currentTime >= bgm.duration / sp) bgmGoNext();
+    if (bgmNext && rhSpeed() > 1 && bgm.duration && bgm.currentTime >= startCut(bgm.duration)) bgmGoNext();
   });
   // 開き直したとき：スタート時のBGMがもう終わっている時間なら次の曲から、途中ならその位置から
   function alignBgm() {
     if (!bgmAlignAt || !bgmNext || !Number.isFinite(bgm.duration) || !bgm.duration) return;
     const el = (Z.now() - bgmAlignAt) / 1000;
     bgmAlignAt = 0;
-    if (el >= bgm.duration / rhSpeed() - 0.5) bgmGoNext();
+    if (el >= startCut(bgm.duration) - 0.5) bgmGoNext();
     else if (el > 1) bgm.currentTime = el;
   }
   bgm.addEventListener('loadedmetadata', () => { if (unlocked) alignBgm(); });

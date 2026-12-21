@@ -120,6 +120,7 @@ function replaceRefs(obj, from, to) {
 const engine = new Engine(store, {
   mediaExists,
   mediaUrl: (f) => '/media/' + encodeURIComponent(safeName(f)),
+  mediaFiles: () => listMedia().filter((m) => m.kind === 'image').map((m) => m.file),
 });
 engine.bots = new Bots(engine);
 

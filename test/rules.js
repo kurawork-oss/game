@@ -85,6 +85,27 @@ const waitFor = async (fn, label, ms = 4000) => {
   for (const s of legacy.scenes) if (s.id === 's11') s.unlockEvidence = [];
   for (const s of legacy.scenes) if (s.id === 's10') s.bgm = '';
   legacy.evidence.find((e) => e.id === 'E-07').source = '中間ストーリー';
+  // リハーサル時点のデータ：MISSION 02 は事業部ごとの問題・福岡BOYZ の事業部が空／MISSION 03 は本番2問（各50）／
+  // FINAL MISSION は FILE X の話・証拠ファイルの場面あり・犯人の特定なし／子供のスマホ設定なし
+  for (const q of legacyKart.questions) q.division = q.id.split('_')[1];
+  legacyKart.shuffle = false; delete legacyKart.screenClockOnly;
+  legacy.teams.find((t) => t.id === 'tB').division = '';
+  const legacyGesture = legacy.games.find((g) => g.id === 'g_gesture');
+  legacyGesture.questionTime = 180;
+  legacyGesture.questions.forEach((q, i) => Object.assign(q, { spare: i >= 2, points: 50, time: 180 }));
+  legacy.scenes.find((x) => x.gameId === 'g_gesture').duration = 420;
+  delete legacy.meta.childrenPhones;
+  legacy.games = legacy.games.filter((g) => g.id !== 'g_culprit');
+  Object.assign(legacy.games.find((g) => g.id === 'g_filex'), { title: 'FILE X 消失事件', suspects: ['commander', 'kuroko_k', 'kuroko_n', 'hayato'], questions: legacy.games.find((g) => g.id === 'g_filex').questions.concat(legacy.games.find((g) => g.id === 'g_filex').questions.map((q) => ({ ...q, id: q.id + '_old' }))).slice(0, 6) });
+  legacy.scenes = legacy.scenes.filter((x) => x.gameId !== 'g_culprit');
+  const legacyFinal = legacy.scenes.find((x) => x.gameId === 'g_filex');
+  Object.assign(legacyFinal, { duration: 600 }); delete legacyFinal.unlockEvidence;
+  legacy.scenes.splice(legacy.scenes.indexOf(legacyFinal), 0, { id: 's14', type: 'evidence', code: 'S-07', title: '証拠ファイル', duration: 60, bgm: '', evidenceIds: [] });
+  legacy.scenes.find((x) => x.id === 's02').unlockEvidence = ['E-01'];
+  for (const e of legacy.evidence) { e.title = '旧 ' + e.id; e.detail = 'FILE X'; }
+  legacy.evidence.find((e) => e.id === 'E-03').image = 'my_photo.png';
+  legacy.characters.find((x) => x.id === 'hayato').role = '案内AI（H-01）';
+  legacy.missions.find((x) => x.id === 'mi2').title = '合言葉「FILE X は無事」を誰かに言わせろ';
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
@@ -142,13 +163,53 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(hrToy.length, 1, 'HR の間違い探し');
     assert.strictEqual(hrToy[0].spots.length, 10);
     assert.ok(/HR_right\.png$/.test(hrToy[0].image2));
-    const hrKart = C().games.find((g) => g.id === 'g_kart').questions.filter((q) => q.division === 'HR');
+    const kartQs = C().games.find((g) => g.id === 'g_kart').questions;
+    const hrKart = kartQs.filter((q) => q.id.startsWith('kart_HR_'));
     assert.strictEqual(hrKart.length, 70, 'HR の4択70問');
     assert.strictEqual(hrKart.filter((q) => !q.spare).length, 50, '本番50問・予備20問');
     assert.strictEqual(toy.tapCooldownSec, 15, '丸を付けたら15秒待ち');
     assert.ok(toy.rules.includes('CR・アライアンス・HR は、それぞれ自分の事業部の絵'));
     assert.strictEqual(toy.rules.indexOf('丸を1つ付けたら、チームの全員が15秒間は次の丸を付けられない（あてずっぽう防止）'), 3, '待ち時間のルールは「右の絵だけをタップ」の次');
-    assert.ok(C().games.find((g) => g.id === 'g_kart').rules.includes('CR・アライアンス・HR は、それぞれ自分の事業部の問題'));
+    // リハーサルの修正①：MISSION 02 は全チーム共通の問題（CR1・アライアンス1・HR1… の順に混ぜ、毎回シャッフル）
+    const kartG = C().games.find((g) => g.id === 'g_kart');
+    assert.ok(C().upgradesApplied.includes('2026-12-22-kart-shared'));
+    assert.ok(kartQs.every((q) => !q.division), 'MISSION 02 の問題は事業部の区別なし');
+    assert.deepStrictEqual(kartQs.slice(0, 4).map((q) => q.id), ['kart_CR_01', 'kart_Alliance_01', 'kart_HR_01', 'kart_CR_02']);
+    assert.strictEqual(kartQs.filter((q) => !q.spare).length, 150, '本番は3事業部の 150問');
+    assert.ok(kartQs.slice(150).every((q) => q.spare), '予備はうしろ');
+    assert.strictEqual(kartG.shuffle, true);
+    assert.strictEqual(kartG.screenClockOnly, true, '会場画面は指示とタイマー');
+    assert.ok(kartG.rules.includes('問題は全チーム共通（CR・アライアンス・HR の問題がランダムに出る）'), kartG.rules.join(' / '));
+    assert.ok(!kartG.rules.some((r) => r.includes('自分の事業部の問題')));
+    assert.strictEqual(C().teams.find((t) => t.name === '福岡BOYZ').division, 'Alliance', '空の事業部はチーム名から');
+    assert.strictEqual(C().teams.find((t) => t.name === 'AAガールズ').division, 'CR');
+    // リハーサルの修正②：MISSION 03 は秘密兵器10個すべて・1問30秒・各10 COIN／子供はスマホを使わない
+    const gest = C().games.find((g) => g.id === 'g_gesture');
+    assert.ok(gest.questions.length === 10 && gest.questions.every((q) => !q.spare && q.points === 10 && q.time === 0), '10問・各10 COIN');
+    assert.strictEqual(gest.questionTime, 30);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_gesture').duration, 470);
+    assert.ok(gest.rules.some((r) => r.includes('子供はスマホを使わない')));
+    assert.strictEqual(C().meta.childrenPhones, false, '子供はスマホを使わない');
+    // リハーサルの修正④：FINAL MISSION（CASE 1222・黒幕 AI HAYATO）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-final-hayato'));
+    const fx = C().games.find((g) => g.id === 'g_filex');
+    assert.strictEqual(fx.title, '消えた豪華景品と完全犯罪');
+    assert.strictEqual(fx.questions.length, 4);
+    assert.deepStrictEqual(fx.suspects, []);
+    assert.deepStrictEqual(C().evidence.map((e) => e.title), ['関係者台帳', '保管室', '棚と端末', '当日の記録', '管理規程', 'ミッション履歴', '監査ログ', '初動の音声記録']);
+    assert.ok(!C().evidence.some((e) => /FILE X|H-01/.test(e.detail)), '以前の FILE X の話は残らない');
+    assert.strictEqual(C().evidence.find((e) => e.id === 'E-03').image, 'my_photo.png', '運営が入れた画像はそのまま');
+    const order = C().scenes.map((x) => x.gameId || x.id);
+    assert.ok(!order.includes('s14'), '証拠ファイルの場面はなくなる');
+    assert.strictEqual(order.indexOf('g_culprit'), order.indexOf('g_filex') + 1, '犯人の特定は FINAL MISSION のすぐあと');
+    assert.strictEqual(C().games.filter((g) => g.id === 'g_culprit').length, 1);
+    assert.strictEqual(C().games.find((g) => g.id === 'g_culprit').secretAnswer, true);
+    assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_filex').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 565);
+    assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
+    assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
+    assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
+    assert.ok(!/FILE X/.test(C().missions.find((x) => x.id === 'mi2').title));
     const end = C().scenes.find((s) => s.type === 'ending');
     assert.strictEqual(end.video, '', 'エンディングは動画なし（黒い画面のエンドロール）');
     assert.strictEqual(end.bgm, 'bgm_ending.mp3');
@@ -156,8 +217,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(end.duration, 230);
     assert.ok(Array.isArray(end.credits) && end.credits.length, 'エンドロールの文');
     assert.ok(!C().scenes.some((s) => s.title === '中間ストーリー' || s.video === 'mid_story.mp4'), '中間ストーリーはなくなる');
-    assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, ['E-07'], '証拠 E-07 は Vol.4 の始めに出る');
-    assert.strictEqual(C().evidence.find((e) => e.id === 'E-07').source, 'ログ照合');
+    assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, [], 'Vol.4 では資料を出さない（MISSION 04 の結果で 04 当日の記録）');
     assert.strictEqual(C().scenes.find((s) => s.id === 's10').bgm, 'none', 'MISSION 03 の曲は中間発表の前で止まる');
     console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし・東京一家は HR）');
   }
@@ -214,7 +274,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   const before = Object.fromEntries(tA.map((pid) => [pid, coins(pid)]));
   await act('next'); // close
   await act('next'); // reveal
-  for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 50, `チームの全員（子供も）に +50：${pid}`);
+  for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 10, `チームの全員（子供も）に +10：${pid}`);
   // 代表者のスマホが使えない → その場で代表者を変える
   await act('setLeader', { teamId: 'tA', pid: 'p02' });
   await waitFor(() => !P.p02.state.me.play.watchOnly && P.p01.state.me.play.watchOnly, '代表者の切り替え');
@@ -362,7 +422,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   await sleep(3100);
   await waitFor(() => P.p05.state.me.play && P.p05.state.me.play.sitOut, 'kid sits out');
   assert.ok(!P.p05.state.me.play.rush, '子供には問題が出ない');
-  const kq = G('g_kart').questions.find((q) => q.division === 'CR');
+  const kq = G('g_kart').questions.find((q) => q.id.startsWith('kart_CR_'));
   r = await P.p05.call('player:rush', { gameId: 'g_kart', qId: kq.id, value: kq.answer });
   assert.ok(!r.ok && /大人の個人戦/.test(r.error), '子供は回答できない');
   await waitFor(() => P.p01.state.me.play.rush && P.p01.state.me.play.rush.question, 'adult rush');

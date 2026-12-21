@@ -120,7 +120,7 @@
       <div class="login-sub">エージェント登録 ― 自分の名前をタップ</div>
       ${tokenInvalid ? '<div class="card center" style="border-color:var(--danger)">QRコードが無効です。名前を選んでログインしてください。</div>' : ''}
       ${V.teams.map((t) => `<div class="card"><div class="t-head" style="margin-bottom:10px">${Z.emblem(t)}<div><div class="t-nm">${esc(t.name)}</div><div class="t-un">${esc(t.unit || '')}</div></div></div>
-        ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
+        ${V.participants.filter((p) => p.teamId === t.id && p.phone !== false).map((p) => `<button class="name-btn ${p.online ? 'taken' : ''}" data-act="claim" data-pid="${esc(p.id)}">${Z.avatar(p)}${esc(p.name)}<small>${p.online ? 'ログイン中' : esc(p.agentId || '')}</small></button>`).join('')}
       </div>`).join('')}`;
     if ($('#login')._h !== html) { $('#login').innerHTML = html; $('#login')._h = html; }
   }
@@ -215,7 +215,7 @@
         if (!g.memory.onPhones) return `<div class="card center">${head}<div class="wait-anim">👀</div><div class="big">スクリーンの盤面を<br>覚えろ！</div><p class="muted">${setNo}</p></div>`;
         const cols = Math.max(1, ...g.memory.grid.map((r) => r.length));
         return `<div class="card">${head}<p class="big" style="margin:6px 0">盤面を記憶せよ！ <span class="code">${setNo}</span></p>
-          <div class="board-grid" style="grid-template-columns:repeat(${cols},1fr)">${g.memory.grid.flat().map((n) => `<div class="bc">${esc(n)}</div>`).join('')}</div>
+          <div class="board-grid ${hasImgs(g) ? 'has-img' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${g.memory.grid.flat().map((n) => `<div class="bc">${nameImg(g, n)}<span>${esc(n)}</span></div>`).join('')}</div>
           <p class="muted" style="font-size:12px">名前と場所を覚えよう。消えたら10問（各10秒）</p></div>`;
       }
       if (g.memory && g.memory.onPhones) {
@@ -228,6 +228,12 @@
     if (play.noDivision && g.phase !== 'result') return `<div class="card center">${head}<div class="wait-anim">⚠️</div><div class="big">事業部が未設定です</div><p class="muted">あなたのチームの事業部（CR／アライアンス）が登録されていません。運営スタッフに伝えてください。</p></div>`;
     if (g.phase === 'review') return reviewView(g, play, head);
     if (g.phase === 'result' && play.sitOut) return `<div class="card center">${head}<div class="wait-anim">📣</div><div class="big">応援ありがとう！</div><p class="muted">結果はスクリーンで発表中</p></div>`;
+    if (g.phase === 'result' && g.secretAnswer) {
+      const a = play.answer;
+      return `<div class="card center">${head}<div class="result-box"><div class="code">ANSWER LOCKED</div>
+        <div class="big">${a ? '回答を受け付けました' : '回答なし'}</div>${a ? `<p>あなたの答え：<b class="gold">${esc(a.value)}</b></p>` : ''}
+        <p class="muted">正解は、このあとの映像で発表！<br>正解した人には COIN が入ります</p></div></div>`;
+    }
     if (g.phase === 'result') {
       const sm = play.summary || {};
       return `<div class="card center">${head}<div class="result-box"><div class="code">MISSION RESULT</div>
@@ -261,6 +267,9 @@
   const divisionNote = (g) => (g.divisional && ME.play && ME.play.division ? `<div class="card center"><span class="pill">${esc(divName(ME.play.division))} の問題が出ます</span></div>` : '');
 
   // ---- 記憶ゲームの答え合わせ（セットの10問） ----
+  // MISSION 04：名前ごとの画像（運営画面で入れたときだけ）
+  const hasImgs = (g) => !!(g && g.images && Object.keys(g.images).length);
+  const nameImg = (g, n, cls = '') => (g && g.images && g.images[n] ? `<img class="${cls}" src="${esc(g.images[n])}" alt="" loading="eager">` : '');
   function reviewView(g, play, head) {
     const mine = {};
     for (const r of play.review || []) mine[r.qId] = r;
@@ -269,7 +278,7 @@
       const r = mine[q.id] || {};
       const pick = r.value != null ? `${Z.letter(r.value)}. ${(q.options[r.value] || {}).text || ''}` : '未回答';
       return `<div class="rv"><span class="mk ${r.correct ? 'ok' : 'ng'}">${r.correct ? '◯' : '×'}</span><div class="rv-b"><div class="rv-q">Q${i + 1} ${esc(q.prompt)}</div>
-        <div class="rv-a">正解：${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}${r.correct ? '' : `<br><span class="muted">あなた：${esc(pick)}</span>`}</div></div>${r.score ? `<span class="pill ok">+${r.score}</span>` : ''}</div>`;
+        <div class="rv-a">${nameImg(g, (q.options[q.answer] || {}).text, 'rv-img')}正解：${Z.letter(Number(q.answer))}. ${esc((q.options[q.answer] || {}).text || '')}${r.correct ? '' : `<br><span class="muted">あなた：${esc(pick)}</span>`}</div></div>${r.score ? `<span class="pill ok">+${r.score}</span>` : ''}</div>`;
     }).join('');
     return `<div class="card">${head}<div class="code" style="margin-top:6px">答え合わせ ・ SET ${g.sets ? g.sets.index + 1 : 1} / ${g.sets ? g.sets.count : 1}</div>
       <p class="big" style="margin:6px 0">${ok} / ${(g.review || []).length} 問 正解</p>${rows}</div>`;
@@ -299,6 +308,10 @@
         ${q.explanation ? `<p class="muted" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>`;
     }
     const answered = play.answer;
+    if (q.type === 'text' && (answered || g.phase === 'closed')) {
+      return `<div class="card">${qhead}<div class="locked" style="margin-top:12px">${answered ? `回答しました！<br><span class="gold" style="font-size:22px">${esc(answered.value)}</span>` : '締切！'}<br>
+        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div></div>`;
+    }
     if (answered || g.phase === 'closed') {
       const val = answered ? answered.value : null;
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
@@ -312,8 +325,9 @@
         ${d && q.type === 'choice' ? `<div class="draft-by">代表者が選択中：<b>${Z.letter(d.value)}</b></div>` : ''}</div>`;
     }
     if (q.type === 'text') {
-      return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="答えを入力" style="width:100%;font-size:20px;padding:14px;border-radius:12px;border:2px solid var(--line);background:#0b1628;color:var(--text)">
-        <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div></div>`;
+      return `<div class="card">${qhead}<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] || '')}" placeholder="名前を入力" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+        <div style="margin-top:12px"><button class="btn" data-act="submit">この答えで決定</button></div>
+        <p class="muted center" style="font-size:13px;margin:8px 0 0">決定できるのは1回だけ。ひらがな・カタカナ・英字どれでもOK</p></div>${g.showEvidence ? docsCard() : ''}`;
     }
     if (g.scope === 'team') {
       const d = play.draft;
@@ -334,10 +348,28 @@
 
   function optionsHTML(q, { chosen = null, answer = null, disabled = false, act = '', qid = '' } = {}) {
     const many = q.options.length > 4;
+    const im = (V && V.game && V.game.images) || {};
     return `<div class="opts ${many ? 'grid2' : ''}">${q.options.map((o, i) => {
+      const src = o.image || im[o.text] || '';
       const cls = [Number(chosen) === i && chosen !== null ? 'sel' : '', answer !== null && Number(answer) === i ? 'correct' : '', answer !== null && Number(chosen) === i && Number(answer) !== i ? 'wrong' : ''].join(' ');
-      return `<button class="opt ${cls}" ${disabled ? 'disabled' : `data-act="${act}" data-i="${i}" data-q="${esc(qid || q.id)}"`}><span class="l">${Z.letter(i)}</span>${o.image ? `<img src="${esc(o.image)}" alt="">` : ''}<span>${esc(o.text)}</span></button>`;
+      return `<button class="opt ${cls}" ${disabled ? 'disabled' : `data-act="${act}" data-i="${i}" data-q="${esc(qid || q.id)}"`}><span class="l">${Z.letter(i)}</span>${src ? `<img src="${esc(src)}" alt="">` : ''}<span>${esc(o.text)}</span></button>`;
     }).join('')}</div>`;
+  }
+
+  // ---- 捜査資料（FINAL MISSION）：1点ずつ開ける。開いた資料は画面が更新されても開いたまま ----
+  const openDocs = new Set();
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d || !d.dataset || !d.dataset.doc) return;
+    if (d.open) openDocs.add(d.dataset.doc); else openDocs.delete(d.dataset.doc);
+  }, true);
+  const docNo = (id) => String(id || '').replace(/^E-/, '');
+  function docsCard() {
+    const list = V.evidence || [];
+    if (!list.length) return '';
+    return `<div class="card docs"><h3>📁 捜査資料 ${list.length} / ${V.evidenceIds.length}</h3><p class="muted" style="font-size:13px;margin:0 0 6px">タップで開く。チームで手分けして読もう</p>
+      ${list.map((e) => `<details class="doc" data-doc="${esc(e.id)}"${openDocs.has(e.id) ? ' open' : ''}><summary><span class="no">${esc(docNo(e.id))}</span>${esc(e.title)}</summary>
+        <div class="ev">${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p></div></details>`).join('')}</div>`;
   }
 
   // ---- sheet（まとめて回答） ----
@@ -352,9 +384,7 @@
     if ((g.suspects || []).length) {
       parts.push(`<div class="card"><h3>SUSPECTS</h3><div class="suspects">${g.suspects.map(C).filter(Boolean).map((c) => `<div>${Z.character(c)}<div>${esc(c.name)}</div><small class="muted">${esc(c.role || '')}</small></div>`).join('')}</div></div>`);
     }
-    if (g.showEvidence) {
-      parts.push(`<details class="evid"><summary>📁 証拠ファイルを見る（${V.evidence.length}/${V.evidenceIds.length}）</summary>${V.evidence.map((e) => `<div class="ev"><b>${esc(e.id)}</b><strong>${esc(e.title)}</strong>${e.imageUrl ? `<img src="${esc(e.imageUrl)}" alt="">` : ''}<p>${esc(e.detail)}</p><p style="color:#6b5a3a">入手：${esc(e.source || '')}</p></div>`).join('')}</details>`);
-    }
+    if (g.showEvidence) parts.push(docsCard());
     const qhtml = qs.map((q, i) => {
       const revealed = q.answer !== undefined;
       const draft = play.drafts && play.drafts[q.id];
@@ -363,7 +393,7 @@
       const res = results[q.id];
       let body;
       if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res, edit ? tapLockOf(play, q.id) : null, edit ? play.tapCooldownSec : 0);
-      else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力" style="width:100%;font-size:18px;padding:12px;border-radius:10px;border:2px solid var(--line);background:#0b1628;color:var(--text)">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
+      else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
       else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !edit, act: 'draft' });
       return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
         ${revealed && res ? `<div class="center" style="margin-top:6px"><span class="pill ${res.score > 0 ? 'ok' : 'red'}">${res.score > 0 ? `◯ +${res.score} COIN` : '× 0 COIN'}</span></div>` : ''}
@@ -633,7 +663,12 @@
         if (q.type === 'text') value = local.text[q.id] || '';
         else if (g.scope === 'team') value = play.draft ? play.draft.value : null;
         else value = local.sel[q.id];
-        if (value === null || value === undefined || value === '') return Z.toast('答えを選んでください', 'error');
+        if (value === null || value === undefined || String(value).trim() === '') return Z.toast(q.type === 'text' ? '答えを入力してください' : '答えを選んでください', 'error');
+        if (q.type === 'text') {
+          openOverlay(`<div class="center"><p class="muted">この答えで決定しますか？</p><p class="big gold" style="word-break:break-all">${esc(value)}</p><p class="muted">決定後は変更できません</p>
+            <button class="btn" data-act="submitTextOk">決定する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+          return;
+        }
         busy = true;
         const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value });
         busy = false;
@@ -646,6 +681,16 @@
         const missing = qs.filter((q) => !(play.drafts && play.drafts[q.id] && play.drafts[q.id].value !== null && !(Array.isArray(play.drafts[q.id].value) && !play.drafts[q.id].value.length))).length;
         openOverlay(`<div class="center"><p class="big">回答を提出しますか？</p>${missing ? `<p style="color:var(--danger)">未回答が ${missing} 問あります</p>` : ''}<p class="muted">提出後は変更できません</p>
           <button class="btn" data-act="sheetSubmitOk">提出する</button><button class="btn secondary" data-act="close">戻る</button></div>`);
+        return;
+      }
+      case 'submitTextOk': {
+        closeOverlay();
+        const q = g && g.question;
+        if (!q || busy) return;
+        busy = true;
+        const r = await Z.emit(socket, 'player:answer', { gameId: g.id, qId: q.id, value: local.text[q.id] || '' });
+        busy = false;
+        if (!r.ok) Z.toast(r.error, 'error'); else { vibrate(60); Z.toast('回答しました！', 'ok'); }
         return;
       }
       case 'sheetSubmitOk': {
