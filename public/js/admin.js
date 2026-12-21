@@ -355,7 +355,7 @@
     }
     const a = L.auto;
     let msg = '最後の場面です';
-    if (a && a.at) msg = `<b data-autopilot class="mono">-</b> 後に自動で「${esc(a.label)}」<span class="muted">（すぐ進めるなら上のボタン）</span>`;
+    if (a && a.at) msg = `<b data-autopilot class="mono">-</b> 後に自動で「${esc(a.label)}」<span class="muted">（すぐ進めるなら上のボタン）</span>${a.note ? `<br><b>${esc(a.note)}</b>` : ''}`;
     else if (a) msg = esc(a.label);
     return `<div class="autopilot on"><span class="ap-tag">🤖 自動進行中</span><span class="ap-msg">${msg}</span>
       <button class="btn sm" data-live="autoPilot" data-on="0">手動にする</button></div>`;
@@ -926,7 +926,9 @@
         extra = `${F('ゲーム', p + '.gameId', 'select', { options: C.games.map((g) => [g.id, `${g.code} ${g.title}`]) })}<div class="span2 muted" style="font-size:12px">ルール・問題・制限時間は「ゲーム管理」で編集</div>`;
         break;
       case 'lobby': case 'vs':
-        extra = `${F('案内キャラ', p + '.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator', 'text', { cls: 'span3' })}`;
+        extra = `${F('案内キャラ', p + '.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator', 'text', { cls: 'span3' })}`
+          + (s.type === 'lobby' ? `${F('開始前の待機（QR を出さず「本番スタート」を待つ）', p + '.standby', 'check')}<div class="span3 muted" style="font-size:12px">OFF のロビー（ログイン待機）は、本番スタートのあと全員ログインしたら自動で次へ進みます（そろわなくても「尺」の秒数で次へ）</div>` : '')
+          + (s.type === 'vs' ? `${F('QR を出す（まだログインしていない人がいるときだけ）', p + '.joinQr', 'check')}` : '');
         break;
       case 'evidence':
         extra = F('表示する証拠（空＝全部）', p + '.evidenceIds', 'ids', { options: evOptions(), cls: 'span-all' });
@@ -1005,7 +1007,8 @@
         ${g.mode === 'host' ? F('正解発表を見せる秒数', p + '.revealSec', 'number', { help: '自動進行で正解発表（解説）を見せる時間。空欄＝全体の設定（8秒）' }) : ''}
         ${g.mode === 'host' ? F('正解発表の前のドラムロール（秒）', p + '.drumrollSec', 'number', { help: 'この秒数だけ「正解は…」を出してから答えを出す。0＝なし' }) : ''}
         ${g.mode === 'host' ? F('早押しボーナス（COIN）', p + '.fastBonus', 'number', { help: '1問ごとに、いちばん早く正解したチーム（人）に足す COIN。0＝なし' }) : ''}
-        ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
+        ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('その場で判定（当たり ○・はずれ ×）', p + '.tapInstant', 'check', { help: 'ON：タップしたらすぐ当たり（○ をチームで共有）かはずれ（×）。全部見つけたら自動で終わり（提出なし）。順位は 見つけた数 → 早さ。OFF：丸を付けて代表者が提出（答え合わせは最後）' })
+          + F(g.tapInstant ? 'はずれのあとの待ち時間（秒）' : '丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: g.tapInstant ? 'はずれ（×）を押したら、チーム全員がこの秒数のあいだタップできない（あてずっぽう防止・0＝待ちなし・既定 10）' : 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
         ${F('案内キャラ', p + '.navigator.characterId', 'select', { options: charOptions() })}${F('案内セリフ', p + '.navigator.text', 'text', { cls: 'span3' })}</div>

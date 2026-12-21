@@ -465,7 +465,7 @@
       const cur = submitted || !open ? ans : (draft ? draft.value : undefined);
       const res = results[q.id];
       let body;
-      if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res, edit ? tapLockOf(play, q.id) : null, edit ? play.tapCooldownSec : 0);
+      if (q.type === 'tap') body = tapHTML(q, cur || [], edit, revealed, res, edit ? tapLockOf(play, q.id) : null, edit ? play.tapCooldownSec : 0, { instant: !!play.tapInstant, misses: edit && play.tapMiss ? play.tapMiss[q.id] : null });
       else if (q.type === 'text') body = edit ? `<input class="txt" data-q="${esc(q.id)}" value="${esc(local.text[q.id] != null ? local.text[q.id] : (cur || ''))}" placeholder="答えを入力">` : `<div class="locked">${esc(cur || '（未回答）')}${revealed ? `<br>正解：${esc(q.answer)}` : ''}</div>`;
       else body = optionsHTML(q, { chosen: cur === undefined ? null : cur, answer: revealed ? q.answer : null, disabled: !edit, act: 'draft' });
       return `<div class="sq"><div class="sq-head"><span class="n">Q${i + 1}</span><span class="t">${esc(q.prompt.replace(/^Q\d+\s*/, ''))}</span><span class="p">${q.points ? q.points + ' COIN' : ''}</span></div>${body}
@@ -473,17 +473,20 @@
         ${draft && edit && g.scope === 'team' && q.type !== 'tap' && draft.by && draft.by !== ME.me.id ? `<div class="draft-by">最終更新：${esc((P(draft.by) || {}).name || '')}</div>` : ''}</div>`;
     }).join('');
     const allTap = g.scope === 'team' && qs.some((q) => q.type === 'tap') && !watch;
+    // その場で判定する間違い探し（当たり ○・はずれ ×）。提出ボタンはなく、全部見つけたら自動で終わり
+    const instant = !!play.tapInstant && qs.some((q) => q.type === 'tap');
     const rb = (g.rankBonus || []).filter((n) => n > 0);
-    const rankNote = rb.length && open ? `<p class="pill gold" style="display:block;font-size:12px;margin:6px 0;line-height:1.5">🏁 チーム順位ボーナス ${rb.map((n, i) => `${i + 1}位 +${n}`).join('・')}<br>見つけた数が同じなら、先に提出したチームが上！</p>` : '';
+    const rankNote = rb.length && open ? `<p class="pill gold" style="display:block;font-size:12px;margin:6px 0;line-height:1.5">🏁 チーム順位ボーナス ${rb.map((n, i) => `${i + 1}位 +${n}`).join('・')}<br>${instant ? '見つけた数が同じなら、先に見つけたチームが上！' : '見つけた数が同じなら、先に提出したチームが上！'}</p>` : '';
     const topNote = watch && open ? leaderLine(play) + rankNote
-      : allTap && open ? rankNote + '<p class="muted" style="font-size:13px;margin:6px 0">チームのみんなが付けた丸は、全員のスマホにすぐ出ます（色で誰の丸か分かります）</p>'
+      : allTap && open ? rankNote + (instant ? '<p class="muted" style="font-size:13px;margin:6px 0">チームのだれかが見つけた ○ は、全員のスマホにすぐ出ます</p>' : '<p class="muted" style="font-size:13px;margin:6px 0">チームのみんなが付けた丸は、全員のスマホにすぐ出ます（色で誰の丸か分かります）</p>')
         : g.scope === 'team' && open ? '<p class="muted" style="font-size:13px">選んだ答えはチーム全員のスマホにリアルタイムで表示されます</p>' : '';
-    const submitLine = !open ? '' : watch ? leaderLine(play)
+    const submitLine = !open ? '' : instant ? '<div class="watch-only">🔎 見つけたら、どんどんタップ！<br><span>全部見つけると自動で終わります（提出はいりません）</span></div>'
+      : watch ? leaderLine(play)
       : g.scope === 'team' && !play.canSubmit && play.canSubmit !== undefined ? `<div class="watch-only">📱 提出は代表の <b>${esc(play.leaderName || '代表者')}</b> さんが行います<br><span>丸はみんなで付けられます。見つけたらどんどんタップ！（時間切れのときは、その時点の丸で自動提出）</span></div>`
         : `<button class="btn" data-act="sheetSubmit">${g.scope === 'team' ? 'チームの回答を提出' : '回答を提出'}</button>`;
     parts.push(`<div class="card">${head}${topNote}${qhtml}
       ${submitLine}
-      ${submitted ? `<div class="locked">${play.submitted.auto ? '時間切れのため、その時点の回答で自動提出されました' : '提出済み！'}<br><span class="muted" style="font-weight:400">正解発表を待て…</span></div>` : ''}
+      ${submitted ? `<div class="locked">${play.submitted.complete ? '🎉 全部見つけた！' : instant ? '時間切れ！ 見つけた ○ で採点します' : play.submitted.auto ? '時間切れのため、その時点の回答で自動提出されました' : '提出済み！'}<br><span class="muted" style="font-weight:400">${play.submitted.complete ? 'ほかのチームを待て…' : '正解発表を待て…'}</span></div>` : ''}
       ${!open && !submitted && g.phase === 'closed' ? '<div class="locked">締切！</div>' : ''}</div>`);
     return parts.join('');
   }
@@ -507,28 +510,38 @@
     const lk = play && play.tapLock && play.tapLock[qId];
     return lk && lk.until > Z.now() ? lk : null;
   }
-  function tapHTML(q, taps, open, revealed, res, lock, cool) {
+  function tapHTML(q, taps, open, revealed, res, lock, cool, opt = {}) {
     const aspect = q.aspect || 0.75;
     const myId = ME && ME.me ? ME.me.id : '';
+    const instant = !!opt.instant;
     const marks = (taps || []).map((t) => {
       const who = t.by ? P(t.by) : null;
-      return `<span class="tap-mark ${t.by && t.by === myId ? 'mine' : ''}" data-mx="${t.x}" data-my="${t.y}" style="left:${t.x}%;top:${t.y}%;--mc:${markColor(t.by || myId)}">${esc(who ? Z.initial(who) : '')}</span>`;
+      return `<span class="tap-mark ${instant ? 'ok' : ''} ${t.by && t.by === myId ? 'mine' : ''}" data-mx="${t.x}" data-my="${t.y}" style="left:${t.x}%;top:${t.y}%;--mc:${markColor(t.by || myId)}">${esc(who ? Z.initial(who) : '')}</span>`;
     }).join('');
+    // はずれ（×）：押した場所に 2.5 秒だけ出す（描き直しても続きから消えていく）
+    const misses = instant && Array.isArray(opt.misses) ? opt.misses.map((m) => {
+      const ago = Math.max(0, Z.now() - (Number(m.at) || 0));
+      return ago < 2500 ? `<span class="tap-x" style="left:${m.x}%;top:${m.y}%;animation-delay:-${ago}ms">×</span>` : '';
+    }).join('') : '';
     const hit = new Set((res && res.hits) || []);
     const spots = revealed && q.spots ? q.spots.map((s, i) => `<span class="tap-spot ${hit.has(i) ? 'hit' : 'miss'}" style="left:${s.x}%;top:${s.y}%;width:${s.r * 2}%;height:${(s.r * 2) / aspect}%"></span>`).join('') : '';
     const counts = {};
     for (const t of taps || []) if (t.by) counts[t.by] = (counts[t.by] || 0) + 1;
     const legend = Object.entries(counts).map(([pid, n]) => `<span class="who"><i style="background:${markColor(pid)}"></i>${esc((P(pid) || {}).name || '')} ${n}</span>`).join('');
     const z = local.zoom ? 'zoom' : '';
-    const lockBar = !open || !cool ? ''
-      : lock ? `<div class="tap-lock on" data-lock-until="${lock.until}">⏳ 次の丸まで あと <b>${Math.max(1, Math.ceil((lock.until - Z.now()) / 1000))}</b> 秒<small>${lock.by === myId ? 'あなたが丸を付けました' : `${esc(lock.byName || 'チームの人')}さんが丸を付けました`}・丸を消すのは今でもできます</small></div>`
+    const left = lock ? Math.max(1, Math.ceil((lock.until - Z.now()) / 1000)) : 0;
+    const lockBar = !open ? ''
+      : instant ? (lock ? `<div class="tap-lock on miss" data-lock-until="${lock.until}"><span>❌ はずれ！ チーム全員 あと <b>${left}</b> 秒</span><small>${lock.by === myId ? 'あなたがはずれ' : `${esc(lock.byName || 'チームの人')}さんがはずれ`}・よく見て次をさがそう</small></div>`
+        : `<div class="tap-lock ready">🔎 当たり ○ ／ はずれ ×<small>${cool ? `はずれると、チーム全員が ${cool} 秒ストップ。よく見てからタップ！` : '見つけたらタップ！'}</small></div>`)
+      : !cool ? ''
+      : lock ? `<div class="tap-lock on" data-lock-until="${lock.until}"><span>⏳ 次の丸まで あと <b>${left}</b> 秒</span><small>${lock.by === myId ? 'あなたが丸を付けました' : `${esc(lock.byName || 'チームの人')}さんが丸を付けました`}・丸を消すのは今でもできます</small></div>`
         : `<div class="tap-lock ready">✅ 丸を付けられます<small>1つ付けると、チーム全員が ${cool} 秒待ち。よく見てからタップ！</small></div>`;
     return `<div class="tap-tools"><button class="btn sm ${local.zoom ? 'on' : ''}" data-act="zoom">${local.zoom ? '🔍 元の大きさ' : '🔍 拡大して見る'}</button>
         ${revealed ? `<span class="muted" style="font-size:12px">緑の円＝正解の場所（◎ 見つけた／点線 見つけられなかった）</span>` : ''}</div>
       <div class="tap-scroll ${z}" data-scroll-key="L:${esc(q.id)}"><div class="tap-wrap"><img src="${esc(q.image)}" alt=""><span class="lbl">左の絵（見るだけ）</span></div></div>
       ${lockBar}
-      <div class="tap-scroll ${z}" data-scroll-key="R:${esc(q.id)}"><div class="tap-wrap ${lock ? 'cool' : ''}" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}</div></div>
-      <div class="tap-info"><span>丸 <b>${(taps || []).length}</b> / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">丸をもう一度タップで消せます</span>' : ''}</div>
+      <div class="tap-scroll ${z}" data-scroll-key="R:${esc(q.id)}"><div class="tap-wrap ${lock ? 'cool' : ''}" ${open ? `data-tap="${esc(q.id)}"` : ''}><img src="${esc(q.image2 || q.image)}" alt=""><span class="lbl">右の絵 ・ ここをタップ</span>${spots}${marks}${misses}</div></div>
+      <div class="tap-info">${instant ? `<span>見つけた <b>${(taps || []).length}</b> / ${q.maxTaps}</span>` : `<span>丸 <b>${(taps || []).length}</b> / ${q.maxTaps}</span>${open ? '<span class="muted" style="font-size:12px">丸をもう一度タップで消せます</span>' : ''}`}</div>
       ${legend ? `<div class="tap-legend">${legend}</div>` : ''}`;
   }
 
@@ -864,6 +877,7 @@
     if (!g || !q || !img) return;
     const rect = img.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    if (ME && ME.play && ME.play.tapInstant) return onTapInstant(e, wrap, g, q, rect);
     let hitMark = null;
     let best = 22; // 丸（直径32px）の上か、そのすぐ近く
     wrap.querySelectorAll('.tap-mark:not(.pending)').forEach((m) => {
@@ -899,6 +913,47 @@
     const r = await Z.emit(socket, 'player:tap', { gameId: g.id, qId: q.id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
     tmp.remove();
     if (!r.ok) Z.toast(r.error, 'error');
+  }
+
+  // その場で判定：当たり → ○（その違いの場所に。チーム全員に共有）、はずれ → ×（チーム全員が少しのあいだ押せない）
+  async function onTapInstant(e, wrap, g, q, rect) {
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    if (x < 0 || x > 100 || y < 0 || y > 100) return;
+    const lock = tapLockOf(ME && ME.play, q.id);
+    if (lock) {
+      vibrate([30, 40, 30]);
+      Z.toast(`はずれのあとなので、あと${Math.max(1, Math.ceil((lock.until - Z.now()) / 1000))}秒 待ってね`, 'error');
+      return;
+    }
+    if (wrap.dataset.busy) return;
+    wrap.dataset.busy = '1';
+    vibrate(15);
+    const tmp = document.createElement('span');
+    tmp.className = 'tap-mark pending';
+    tmp.style.left = x + '%';
+    tmp.style.top = y + '%';
+    wrap.appendChild(tmp);
+    const r = await Z.emit(socket, 'player:tap', { gameId: g.id, qId: q.id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+    delete wrap.dataset.busy;
+    tmp.remove();
+    if (!r.ok) { Z.toast(r.error, 'error'); return; }
+    if (r.hit) {
+      vibrate([40, 30, 60]);
+      Z.toast(r.done ? '🎉 全部見つけた！' : `⭕ 当たり！（${r.count} / ${r.total}）`, 'ok');
+    } else if (r.miss) {
+      vibrate([120, 60, 120]);
+      const xm = document.createElement('span');
+      xm.className = 'tap-x';
+      xm.textContent = '×';
+      xm.style.left = x + '%';
+      xm.style.top = y + '%';
+      wrap.appendChild(xm);
+      setTimeout(() => xm.remove(), 2600);
+      Z.toast(r.wait ? `❌ はずれ… チーム全員 ${r.wait}秒 ストップ` : '❌ はずれ…', 'error');
+    } else if (r.dup) {
+      Z.toast('そこはもう見つけた場所だよ！', 'info');
+    }
   }
 
   // 間違い探しの待ち時間の表示（残り秒数）。0 になったら描き直して、また丸を付けられるようにする

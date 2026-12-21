@@ -232,7 +232,7 @@
   }
 
   function updateSlots() {
-    setHTML($('[data-slot=lobby]'), V.scene && V.scene.type === 'lobby' ? lobbySlot() : '');
+    setHTML($('[data-slot=lobby]'), V.scene && V.scene.type === 'lobby' && !V.scene.standby ? lobbySlot() : '');
     setHTML($('[data-slot=progress]'), progressSlot());
     setHTML($('[data-slot=submits]'), submitsSlot());
     if ($('.track')) updateRace();
@@ -245,6 +245,14 @@
   // ---------------------------------------------------------
   function renderLobby() {
     const url = V.joinUrl || location.origin + '/play';
+    // 開始前の待機：ロゴだけ（QR は Vol.1 のあとのログイン待機で出す）
+    if (V.scene && V.scene.standby) {
+      return `<div class="standby anim-up">
+        <div class="logo-big">${esc(V.design.logoText || 'LIVANT')}</div>
+        <div class="tagline">${esc(V.design.tagline || '')}</div>
+        <div class="standby-msg">MISSION BRIEFING<br><b>まもなく開始</b></div>
+      </div>`;
+    }
     return `<div class="lobby">
       <div class="lobby-left anim-up">
         <div class="logo-big">${esc(V.design.logoText || 'LIVANT')}</div>
@@ -315,7 +323,14 @@
     const on = V.scene && V.scene.type === 'vs' && V.scene.joinQr;
     if (!on) return;
     const comp = V.participants.filter((p) => p.phone !== false);
-    setHTML($('[data-slot=vsjoin]'), `LOGIN <b>${comp.filter((p) => p.joined).length}</b> / ${comp.length}`);
+    const n = comp.filter((p) => p.joined).length;
+    setHTML($('[data-slot=vsjoin]'), `LOGIN <b>${n}</b> / ${comp.length}`);
+    // QR はまだログインしていない人がいるときだけ（全員そろったら消す）
+    const all = comp.length > 0 && n >= comp.length;
+    const box = $('.vs-join');
+    if (box) box.classList.toggle('hidden', all);
+    const vs = $('.vs');
+    if (vs) vs.classList.toggle('has-join', !all);
     for (const el of document.querySelectorAll('.vs-member[data-pid]')) {
       const p = P(el.dataset.pid);
       // スマホを使わない子供は、いっしょに参戦する大人がログインしたら明るくなる
@@ -386,6 +401,19 @@
       : g.phase === 'closed' ? (g.mode === 'host' && !g.divisional ? 'もうすぐ次の問題' : 'TIME UP ・ 集計中')
       : g.mode === 'host' && !g.divisional ? 'もうすぐ次の問題' : '答え合わせ';
     const head = g.divisional ? `${divs} 同時進行 ・ 問題は各自のスマホに表示` : st ? '盤面と問題は、各自のスマホに表示' : '問題は各自のスマホに表示';
+    // 小さな枠：MISSION 01（その場で判定）は各チームの絵と見つけた ○、MISSION 04 は盤面・問題・答え合わせ
+    const live = tapLiveHTML(g) || memLiveHTML(g);
+    if (live) {
+      return `<div class="clock-only has-live ${live.kind}">
+        <div class="co-main">
+          <div class="co-div">${esc(live.kind === 'tap' ? `${divs} 同時進行` : head)}${st ? `<span class="co-set">SET ${st.index + 1} / ${st.count}${st.label ? ` ${esc(st.label)}` : ''}</span>` : ''}</div>
+          <div class="co-clock" data-bigclock>--:--</div>
+          <div class="co-msg">${esc(msg)}</div>
+          ${live.kind === 'mem' ? stepsHTML(g) : ''}
+        </div>
+        ${live.html}
+      </div>`;
+    }
     return `<div class="clock-only">
       <div class="co-div">${esc(head)}${st ? `<span class="co-set">SET ${st.index + 1} / ${st.count}${st.label ? ` ${esc(st.label)}` : ''}</span>` : ''}</div>
       <div class="co-clock" data-bigclock>--:--</div>
@@ -394,6 +422,58 @@
       ${stepsHTML(g, true)}
       ${refHTML(g)}
     </div>`;
+  }
+  const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  // MISSION 01（その場で判定）：チームごとの絵（小さく）に、見つけた ○ だけ。見つけた数と「全部見つけた！」
+  function tapLiveHTML(g) {
+    const rows = g.tapInstant && Array.isArray(g.tapLive) ? g.tapLive : [];
+    if (!rows.length) return null;
+    // 同じ絵のチームが2つ以上あるときは、場所を出さない（ほかのチームのヒントにならないように）
+    const same = {};
+    rows.forEach((r) => { same[r.image] = (same[r.image] || 0) + 1; });
+    const n = Z.now();
+    const frames = rows.map((r) => {
+      const tm = T(r.tid) || {};
+      const marks = same[r.image] > 1 ? '' : (r.found || []).map((m) => `<span class="live-o${n - (m.at || 0) < 1800 ? ' new' : ''}" style="left:${m.x}%;top:${m.y}%"></span>`).join('');
+      const cnt = (r.found || []).length;
+      return `<div class="live-team${r.done ? ' done' : ''}" style="--team:${esc(tm.color || '#fff')}">
+        <div class="lt-head">${tm.logo ? Z.emblem(tm) : '<span class="dot"></span>'}<b>${esc(tm.name || '')}</b><span class="lt-div">${esc(r.division === 'Alliance' ? 'アライアンス' : r.division || '')}</span>
+          <span class="lt-n"><b>${cnt}</b> / ${r.total}</span></div>
+        <div class="lt-pic" style="--ar:${1 / (r.aspect || 0.75)}"><img src="${esc(r.image)}" alt="">${marks}
+          ${r.done ? `<div class="lt-done">全部見つけた！${r.sec != null ? `<small>${mmss(r.sec)}</small>` : ''}</div>` : ''}</div>
+      </div>`;
+    }).join('');
+    return { kind: 'tap', html: `<div class="co-live tap">${frames}</div>` };
+  }
+  // MISSION 04：記憶タイムは盤面（スマホと同じ）、問題の時間は今の問題、答え合わせは正解の一覧
+  function memLiveHTML(g) {
+    if (!g.sets) return null;
+    const img = (name) => (g.images && g.images[name]) || '';
+    if (g.phase === 'memory' && g.memory && (g.memory.grid || []).length) {
+      const grid = g.memory.grid;
+      const cols = Math.max(1, ...grid.map((r) => r.length));
+      const cells = grid.flatMap((r) => r.map((name) => `<div class="cell${img(name) ? ' has-img' : ''}">${img(name) ? `<img src="${esc(img(name))}" alt="">` : ''}<span>${esc(name)}</span></div>`)).join('');
+      return { kind: 'mem', html: `<div class="co-live mem"><div class="cl-head"><span class="badge red">記憶タイム</span>この盤面を覚えよう（スマホと同じ）</div>
+        <div class="board mini r${grid.length}" style="grid-template-columns:repeat(${cols},1fr)">${cells}</div></div>` };
+    }
+    if (['question', 'closed'].includes(g.phase) && g.question) {
+      const q = g.question;
+      const prompt = esc(String(q.prompt || '').replace(/^Q\d+\s*/, ''));
+      if (q.type === 'grid' || !(q.options || []).length) {
+        return { kind: 'mem', html: `<div class="co-live mem q"><div class="cl-head"><span class="badge gold">問題</span>${g.sets.qInSet ? `${g.sets.qInSet} / ${g.sets.size}` : ''}</div><div class="cl-prompt">${prompt}</div><div class="cl-note">スマホの盤面で答えよう</div></div>` };
+      }
+      const opts = q.options.map((o, i) => `<div class="cl-opt${img(o.text) ? ' has-img' : ''}"><span class="L">${Z.letter(i)}</span>${img(o.text) ? `<img src="${esc(img(o.text))}" alt="">` : ''}<span class="t">${esc(o.text)}</span></div>`).join('');
+      return { kind: 'mem', html: `<div class="co-live mem q"><div class="cl-head"><span class="badge gold">問題</span>${g.sets.qInSet ? `${g.sets.qInSet} / ${g.sets.size}` : ''}</div><div class="cl-prompt">${prompt}</div>
+        <div class="cl-opts n${q.options.length}">${opts}</div></div>` };
+    }
+    if (g.phase === 'review' && Array.isArray(g.review) && g.review.length) {
+      const rows = g.review.map((q, i) => {
+        const a = (q.options || [])[q.answer];
+        return `<div class="cl-rv"><span class="n">Q${i + 1}</span><span class="p">${esc(String(q.prompt || '').replace(/^Q\d+\s*/, ''))}</span><span class="a">${a ? `${Z.letter(Number(q.answer))}. ${esc(a.text)}` : ''}</span></div>`;
+      }).join('');
+      return { kind: 'mem', html: `<div class="co-live mem rv"><div class="cl-head"><span class="badge gold">答え合わせ</span>正解はこちら</div><div class="cl-rvs">${rows}</div></div>` };
+    }
+    return null;
   }
 
   // 間違い探しの答え：事業部ごとの右の絵に、正解の場所（番号）と各チームの丸（チームの色）。見つけた数とポイント
@@ -412,7 +492,7 @@
         <div class="sol-teams">${rows}</div></div>`;
     }).join('');
     const tr = g.teamRank || [];
-    const rankStrip = tr.length ? `<div class="team-rank">${tr.map((r) => { const tm = T(r.sid) || {}; return `<div class="tr-item r${r.rank}" style="--team:${esc(tm.color || '#fff')}"><span class="rk">${r.rank}位</span>${tm.logo ? Z.emblem(tm) : ''}<b>${esc(tm.name || '')}</b><span class="n">${r.found}か所 ・ ${r.auto ? '時間切れ' : r.sec != null ? `${Math.floor(r.sec / 60)}:${String(r.sec % 60).padStart(2, '0')}` : '提出'}</span>${r.bonus ? `<span class="pt">ボーナス +${r.bonus}</span>` : ''}</div>`; }).join('')}</div>` : '';
+    const rankStrip = tr.length ? `<div class="team-rank">${tr.map((r) => { const tm = T(r.sid) || {}; return `<div class="tr-item r${r.rank}" style="--team:${esc(tm.color || '#fff')}"><span class="rk">${r.rank}位</span>${tm.logo ? Z.emblem(tm) : ''}<b>${esc(tm.name || '')}</b><span class="n">${r.found}か所 ・ ${r.instant ? (r.sec != null ? `${r.done ? '全部 ' : ''}${mmss(r.sec)}` : '—') : r.auto ? '時間切れ' : r.sec != null ? mmss(r.sec) : '提出'}</span>${r.bonus ? `<span class="pt">ボーナス +${r.bonus}</span>` : ''}</div>`; }).join('')}</div>` : '';
     return `<div class="sol-wrap"><div class="code-label">ANSWER ・ 違いは全${(sols[0] && sols[0].spots || []).length}か所（1か所 ${sols[0] && sols[0].points || 10} COIN）${tr.length ? ' ・ チーム順位' : ''}</div>${rankStrip}<div class="sol-row">${pics}</div></div>`;
   }
 

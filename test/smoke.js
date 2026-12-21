@@ -73,15 +73,22 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(admin.state.admin.live.autoPilot, false);
   const C = admin.state.content;
   const sceneIdx = (gid) => C.scenes.findIndex((s) => s.gameId === gid);
-  // 流れ：オープニング映像 → ログイン＆部隊紹介（QR つき）→ Vol.1.5（MISSION 01 の説明の映像）→ MISSION 01
+  // 流れ：開始前（待機）→「本番スタート」→ Vol.1 → ログイン待機（QR）→ 部隊紹介（短め）→ Vol.1.5（MISSION 01 の説明の映像）→ MISSION 01
   {
     const ids = C.scenes.map((s) => s.id);
-    const i2 = ids.indexOf('s02'), i3 = ids.indexOf('s03'), i35 = ids.indexOf('s03b');
-    assert.ok(i2 >= 0 && i3 === i2 + 1 && i35 === i3 + 1 && sceneIdx('g_toy') === i35 + 1, 'Vol.1 → ログイン＆部隊紹介 → Vol.1.5 → MISSION 01');
+    const i2 = ids.indexOf('s02'), i0 = ids.indexOf('s00'), i3 = ids.indexOf('s03'), i35 = ids.indexOf('s03b');
+    assert.ok(C.scenes[0].type === 'lobby' && C.scenes[0].standby, '最初は開始前の待機');
+    assert.ok(i2 === 1 && i0 === 2 && i3 === 3 && i35 === 4 && sceneIdx('g_toy') === 5, '待機 → Vol.1 → ログイン待機 → 部隊紹介 → Vol.1.5 → MISSION 01');
+    assert.ok(!ids.includes('s01'), 'システム起動はなし');
+    assert.strictEqual(C.scenes[i0].type, 'lobby');
+    assert.ok(!C.scenes[i0].standby);
     assert.strictEqual(C.scenes[i3].type, 'vs');
-    assert.strictEqual(C.scenes[i3].joinQr, true, '部隊紹介に QR');
+    assert.strictEqual(C.scenes[i3].title, '部隊紹介');
+    assert.ok(C.scenes[i3].duration <= 30, '部隊紹介は短め');
+    assert.strictEqual(C.scenes[i3].joinQr, true, '部隊紹介に QR（まだの人がいるときだけ出る）');
     assert.strictEqual(C.scenes[i35].video, 'vol1_5.mp4');
-    assert.strictEqual(C.scenes[i3].bgm, 'bgm_lobby.mp3', 'ログイン＆部隊紹介の曲');
+    assert.strictEqual(C.scenes[i3].bgm, 'bgm_lobby.mp3', '部隊紹介の曲');
+    assert.strictEqual(C.scenes[i0].bgm, 'bgm_lobby.mp3', 'ログイン待機の曲（Vol.1 で止まった曲を流し直す）');
     // 子供は「一緒に参戦する大人」といっしょに出る
     const nm = (n) => C.participants.find((p) => p.name === n);
     if (nm('しゅうと')) {
@@ -122,8 +129,9 @@ const waitFor = async (fn, label, ms = 4000) => {
 
   // ---------- MISSION 01：間違い探し（sheet / team / tap ・ 事業部別の絵） ----------
   // チーム：東京一家(tA)=HR, 福岡BOYZ(tB)=Alliance, AAガールズ(tC)=CR
-  // 丸を付けたあとの待ち時間（既定15秒）はここでは 0（待ち時間は test/rules.js で確かめる）
-  assert.strictEqual(G('g_toy').tapCooldownSec, 15);
+  // その場で判定（当たり ○・はずれ ×）。はずれのあとの待ち時間（既定10秒）はここでは 0（待ち時間は test/rules.js で確かめる）
+  assert.strictEqual(G('g_toy').tapInstant, true);
+  assert.strictEqual(G('g_toy').tapCooldownSec, 10);
   await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_toy' ? { ...g, tapCooldownSec: 0 } : g)) });
   await act('goto', { index: sceneIdx('g_toy') });
   await act('next'); // intro -> play（3秒カウントダウン）
@@ -149,20 +157,37 @@ const waitFor = async (fn, label, ms = 4000) => {
   const tapAll = async (s, q, list) => { for (const t of list) { const x = await s.call('player:tap', { gameId: 'g_toy', qId: q.id, x: t.x, y: t.y }); assert.ok(x.ok, x.error); } };
   let r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: 50, y: 50 });
   assert.ok(!r.ok, 'other division picture rejected');
-  await tapAll(P.p07, toyAL, taps(toyAL, [3]).concat([{ x: 2, y: 2 }]));
+  // 当たり → その場で ○（違いの場所に）・はずれ → ×・同じ場所 → もう見つけた
+  r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyAL.id, x: toyAL.spots[3].x + 1, y: toyAL.spots[3].y - 1 });
+  assert.ok(r.ok && r.hit && r.count === 1, 'hit');
+  const missAt = (q) => { for (let y = 2; y < 98; y += 4) for (let x = 2; x < 98; x += 4) if (q.spots.every((sp) => Math.hypot(sp.x - x, (sp.y - y) * (q.aspect || 0.75)) > sp.r * 1.6 + 2)) return { x, y }; return null; };
+  const mAL = missAt(toyAL);
+  r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyAL.id, x: mAL.x, y: mAL.y });
+  assert.ok(r.ok && r.miss && !r.hit, 'miss');
+  await waitFor(() => P.p07.state.me.play.tapMiss && P.p07.state.me.play.tapMiss[toyAL.id], 'miss shown to the team');
+  r = await P.p07.call('player:tap', { gameId: 'g_toy', qId: toyAL.id, x: toyAL.spots[3].x, y: toyAL.spots[3].y });
+  assert.ok(r.ok && r.dup, 'same place again');
   await tapAll(P.p11, toyCR, taps(toyCR, [0, 1, 2, 3, 4]));
+  const crDraft = P.p11.state.me.play.drafts[toyCR.id].value;
+  assert.strictEqual(crDraft.length, 5);
+  assert.ok(crDraft.every((m, i) => m.x === toyCR.spots[i].x && m.y === toyCR.spots[i].y), '○ is placed on the difference');
+  r = await P.p11.call('player:tap', { gameId: 'g_toy', qId: toyCR.id, x: crDraft[0].x, y: crDraft[0].y, remove: true });
+  assert.ok(r.ok && P.p11.state.me.play.drafts[toyCR.id].value.length === 5, '○ cannot be removed');
   r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
-  assert.ok(r.ok, r.error);
-  r = await P.p11.call('player:submitSheet', { gameId: 'g_toy' });
-  assert.ok(!r.ok, 'double submit rejected');
-  await act('next'); // close -> 福岡は自動提出
+  assert.ok(!r.ok, 'no submit button in instant mode');
+  // 会場画面：各チームの絵（小さく）と見つけた ○
+  await waitFor(() => (P.p01.state.view.game.tapLive || []).some((t) => t.tid === 'tC' && t.found.length === 5), 'venue live frames');
+  const live = P.p01.state.view.game.tapLive;
+  assert.deepStrictEqual(live.map((t) => [t.tid, t.found.length, t.total]), [['tA', 0, 10], ['tB', 1, 10], ['tC', 5, 10]]);
+  assert.ok(!JSON.stringify(live).includes('"r"'), 'venue never gets the unfound spots');
+  await act('next'); // close -> 全チーム自動提出
   assert.ok(admin.state.admin.detail.submitted.tB.auto, 'auto submit');
   assert.strictEqual(admin.state.admin.nextAction.id, 'revealAll');
   await act('next'); // 正解発表（全事業部）
   await waitFor(() => P.p07.state.me.play.questions[0].spots, 'targets after reveal');
   await act('next'); // result
   await waitFor(() => admin.state.admin.live.phase === 'result', 'toy result');
-  // AAガールズ（5か所・先に提出）各50＋1位ボーナス30、福岡（1か所・自動提出）各10＋2位ボーナス20、東京（0か所）ボーナスなし
+  // AAガールズ（5か所）各50＋1位ボーナス30、福岡（1か所）各10＋2位ボーナス20、東京（0か所）ボーナスなし
   assert.deepStrictEqual(G('g_toy').rankBonus, [30, 20, 10]);
   assert.strictEqual(G('g_toy').timeLimit, 240, '捜索4分');
   assert.strictEqual(coins('p11'), 80);
@@ -485,7 +510,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     const save = async (key, value) => { const r2 = await admin.call('admin:action', { type: 'saveContent', key, value }); assert.ok(r2.ok, r2.error); await sleep(80); };
     const scenes = JSON.parse(JSON.stringify(orig.scenes));
     const games = JSON.parse(JSON.stringify(orig.games));
-    const i1 = scenes.findIndex((x) => x.id === 's01');
+    const i1 = scenes.findIndex((x) => x.id === 's03');
     scenes[i1].autoNextSec = 1;
     scenes[i1].bgImage = '/assets/livant/CR_left.png';
     games.find((g) => g.id === 'g_toy').bgImage = '/assets/livant/CR_right.png';

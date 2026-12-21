@@ -653,10 +653,11 @@ function loginPlayer(socket, p) {
   L.logins[p.id].lastSeen = Date.now();
 }
 
-// 本番スタート前（ロビー）かどうか
+// ロビー（開始前の待機・ログイン待機）かどうか。ゲームはまだ始まっていないので、名前を選び直したらログインの記録も消す
 function beforeStart() {
   const s = engine.scene();
-  return !store.live.eventStartedAt && (!s || s.type === 'lobby');
+  if (!s) return !store.live.eventStartedAt;
+  return s.type === 'lobby';
 }
 
 // ログインの記録を消す（次にログインしたとき、もう一度「参戦」演出が出る）

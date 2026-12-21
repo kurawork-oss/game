@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const { io } = require('socket.io-client');
-const { seedContent, TOY_RULES, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES } = require('../lib/seed');
+const { seedContent, TOY_RULES, TOY_NAV, TOY_NAV_OLD, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES } = require('../lib/seed');
 
 const PORT = 4000 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
@@ -132,6 +132,18 @@ const waitFor = async (fn, label, ms = 4000) => {
   legacy.scenes.find((x) => x.gameId === 'g_gesture').duration = 470;
   legacyMon.rules = ['個人戦・3セット'];
   for (const q of legacy.games.find((g) => g.id === 'g_filex').questions) { delete q.aside; q.time = 90; }
+  // 開始の流れを変える前のデータ：ログイン待機 → システム起動 → Vol.1 → ログイン＆部隊紹介 …（開始前の待機なし）／
+  // MISSION 01 は丸を付けて代表者が提出（その場で判定なし）
+  {
+    legacy.scenes = legacy.scenes.filter((x) => !x.standby);
+    const lob = legacy.scenes.find((x) => x.id === 's00');
+    legacy.scenes = legacy.scenes.filter((x) => x !== lob);
+    Object.assign(lob, { duration: 300, navigator: 'QRコードを読み取って、エージェント登録をしてね！' });
+    delete lob.note;
+    legacy.scenes.unshift(lob, { id: 's01', type: 'story', code: 'S-01', title: 'システム起動', duration: 60, effect: 'boot', video: '', bgm: 'opening.mp3', characterId: '', lines: ['LIVANT SYSTEM BOOTING...'], unlockEvidence: [], autoNext: false, autoNextSec: 0 });
+    delete legacyToy.tapInstant;
+    legacyToy.navigator = { characterId: 'hayato', text: TOY_NAV_OLD[0] };
+  }
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
@@ -145,6 +157,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     const content = seedContent();
     const eng = new Engine({ content, live: { games: {}, ledger: [] }, save() {}, saveLive() {} });
     const g = content.games.find((x) => x.id === 'g_toy');
+    g.tapInstant = false; // まず「代表者が提出」の形
     const gs = eng.gstate('g_toy');
     const qid = g.questions[0].id;
     const ranks = () => eng.rankBonusRows(g).map((x) => [x.sid, x.rank, x.bonus]);
@@ -158,7 +171,45 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.deepStrictEqual(ranks(), [['tB', 1, 30], ['tA', 2, 20], ['tC', 3, 10]], '提出したほうが時間切れより上');
     gs.results.tC = {};
     assert.deepStrictEqual(ranks()[2], ['tC', 3, 0], '0個ならボーナスなし');
-    console.log('✓ 間違い探しの順位ボーナス（個数 → 提出の早い順・時間切れどうしは同じ順位・0個はなし）');
+    // その場で判定：見つけた数 → その数に着いた早さ（最後に ○ を見つけた時刻）。提出はない
+    g.tapInstant = true;
+    const mk = (n, t0) => Array.from({ length: n }, (_, i) => ({ x: 1, y: 1, s: i, at: t0 + i * 10 }));
+    gs.answers = { [qid]: { tA: { value: mk(3, 5000) }, tB: { value: mk(3, 4000) }, tC: { value: mk(4, 9000) } } };
+    gs.results = { tA: { [qid]: { hits: [0, 1, 2] } }, tB: { [qid]: { hits: [0, 1, 2] } }, tC: { [qid]: { hits: [0, 1, 2, 3] } } };
+    gs.submitted = { tA: { at: 99999, auto: true }, tB: { at: 99999, auto: true }, tC: { at: 9031, auto: false, complete: true } };
+    assert.deepStrictEqual(ranks(), [['tC', 1, 30], ['tB', 2, 20], ['tA', 3, 10]], 'その場で判定：個数 → 先にその数を見つけたほう');
+    console.log('✓ 間違い探しの順位ボーナス（個数 → 提出の早い順・時間切れどうしは同じ順位・0個はなし／その場で判定は 個数 → 見つけた早さ）');
+  }
+
+  // ---------- はじまりの流れ：開始前の待機は「本番スタート」待ち／ログイン待機は全員そろったら自動で次へ ----------
+  {
+    const { Engine } = require('../lib/engine');
+    const content = seedContent();
+    content.meta.autoPilot = true;
+    const live = { games: {}, ledger: [], logins: {}, loginOrder: [], sceneIndex: 0, sceneStartedAt: Date.now(), eventStartedAt: null, phase: 'idle', sceneLog: {}, video: {}, bgm: { cmdId: 0 } };
+    const eng = new Engine({ content, live, save() {}, saveLive() {}, saveSoon() {} });
+    eng.onChange = () => {};
+    assert.ok(content.scenes[0].standby);
+    let plan = eng.autoPlan();
+    assert.strictEqual(plan.wait, 'manual', '開始前の待機は運営のスタート待ち');
+    assert.ok(eng.nextAction().start && /本番スタート/.test(eng.nextAction().label));
+    const li = content.scenes.findIndex((x) => x.id === 's00');
+    Object.assign(live, { sceneIndex: li, sceneStartedAt: Date.now(), eventStartedAt: Date.now() - 90000 });
+    assert.ok(!eng.nextAction().start && /部隊紹介/.test(eng.nextAction().label), 'ログイン待機の「次へ」は部隊紹介へ');
+    const phones = content.participants.filter((p) => eng.usesPhone(p));
+    assert.ok(phones.length >= 10);
+    phones.slice(0, -1).forEach((p) => { live.logins[p.id] = { firstAt: Date.now() - 20000 }; });
+    plan = eng.autoPlan();
+    assert.ok(plan.at && Math.abs(plan.at - (live.sceneStartedAt + content.scenes[li].duration * 1000)) < 50, 'そろうまでは場面の長さで次へ');
+    assert.ok(/ログイン \d+ \/ \d+ 人/.test(plan.note), plan.note);
+    const last = Date.now();
+    live.logins[phones[phones.length - 1].id] = { firstAt: last };
+    const plan2 = eng.autoPlan();
+    assert.notStrictEqual(plan2.key, plan.key, 'ログインで予定を立て直す');
+    assert.ok(plan2.at - last >= 5000 && plan2.at - last <= 7000, '全員そろったら参戦演出のあと（約6秒）で次へ：' + (plan2.at - last));
+    // 子供（スマホを使わない）はログインしなくても「全員」に数えない
+    assert.ok(content.participants.some((p) => p.role === 'child' && !live.logins[p.id]));
+    console.log('✓ はじまりの流れ（開始前の待機 →「本番スタート」→ Vol.1 → ログイン待機は全員そろったら約6秒で部隊紹介へ・そろわなくても場面の長さで次へ）');
   }
 
   await startServer();
@@ -216,8 +267,12 @@ const waitFor = async (fn, label, ms = 4000) => {
     const hrKart = kartQs.filter((q) => q.id.startsWith('kart_HR_'));
     assert.strictEqual(hrKart.length, 70, 'HR の4択70問');
     assert.strictEqual(hrKart.filter((q) => !q.spare).length, 50, '本番50問・予備20問');
-    assert.strictEqual(toy.tapCooldownSec, 15, '丸を付けたら15秒待ち');
-    assert.ok(toy.rules.some((x) => x.includes('15秒待ち')), '待ち時間のルール');
+    assert.strictEqual(toy.tapCooldownSec, 10, 'はずれたら10秒ストップ');
+    assert.ok(toy.rules.some((x) => x.includes('10秒ストップ')), '待ち時間のルール');
+    // MISSION 01 はその場で判定（当たり ○・はずれ ×）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-toy-instant'));
+    assert.strictEqual(toy.tapInstant, true, 'その場で判定');
+    assert.strictEqual(toy.navigator.text, TOY_NAV, '案内のせりふ');
     // リハーサルの修正①：MISSION 02 は全チーム共通の問題（CR1・アライアンス1・HR1… の順に混ぜ、毎回シャッフル）
     const kartG = C().games.find((g) => g.id === 'g_kart');
     assert.ok(C().upgradesApplied.includes('2026-12-22-kart-shared'));
@@ -292,14 +347,22 @@ const waitFor = async (fn, label, ms = 4000) => {
     // 最終調整：オープニング → ログイン＆部隊紹介（QR）→ Vol.1.5 → MISSION 01／説明は短く／MISSION 02 はスマホにも背景動画／FINAL は2分＋ひとこと
     assert.ok(C().upgradesApplied.includes('2026-12-22-final-polish'));
     const ids = C().scenes.map((x) => x.id);
-    assert.deepStrictEqual(ids.slice(ids.indexOf('s02'), ids.indexOf('s02') + 3), ['s02', 's03', 's03b']);
+    // はじまりの流れ：開始前の待機 → Vol.1 → ログイン待機 → 部隊紹介 → Vol.1.5 → MISSION 01（システム起動はなし）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-opening-order'));
+    assert.ok(C().scenes[0].type === 'lobby' && C().scenes[0].standby, '最初は開始前の待機');
+    assert.deepStrictEqual(ids.slice(1, 5), ['s02', 's00', 's03', 's03b']);
+    assert.ok(!ids.includes('s01'), 'システム起動はなし');
+    const lob = C().scenes.find((x) => x.id === 's00');
+    assert.strictEqual(lob.duration, 180, 'ログイン待機は最長3分');
+    assert.strictEqual(lob.bgm, 'bgm_lobby.mp3');
     assert.strictEqual(ids.indexOf('s03b') + 1, C().scenes.findIndex((x) => x.gameId === 'g_toy'), 'Vol.1.5 は MISSION 01 の直前');
     assert.strictEqual(C().scenes.filter((x) => x.video === 'vol1_5.mp4').length, 1);
     const vs = C().scenes.find((x) => x.id === 's03');
     assert.strictEqual(vs.joinQr, true);
-    assert.strictEqual(vs.title, 'ログイン＆部隊紹介');
-    assert.strictEqual(vs.duration, 90);
-    assert.strictEqual(vs.bgm, 'bgm_lobby.mp3', 'ログイン＆部隊紹介はログイン待機の曲（空欄だと無音）');
+    assert.strictEqual(vs.title, '部隊紹介');
+    assert.strictEqual(vs.duration, 25, '部隊紹介は短め');
+    assert.strictEqual(vs.navigator, '3つの部隊がそろった！ いよいよ任務開始です！');
+    assert.strictEqual(vs.bgm, 'bgm_lobby.mp3', '部隊紹介はログイン待機の曲（空欄だと無音）');
     // 子供は「一緒に参戦する大人」といっしょに出る（あいと＝前田社長・しゅうと＝中倉・おうせい＝小田）
     assert.ok(C().upgradesApplied.includes('2026-12-22-kids-with-parent'));
     const byName = (n) => C().participants.find((p) => p.name === n);
@@ -410,7 +473,9 @@ const waitFor = async (fn, label, ms = 4000) => {
   console.log('✓ チーム戦は代表者のスマホだけ操作（代表者の選択は全員に表示・代表者なしのチームは全員・代表者が未ログインなら大人が代わり・その場で代表者を変更・子供は代表者にしない・削除された代表者は無効）');
 
   // ---------- 間違い探し：丸はチーム全員で付けて全員に共有・提出は代表者・指のずれも当たり ----------
+  // （運営画面で「その場で判定」を OFF にしたときの形。ON の形はこのあとで確かめる）
   {
+    await act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_toy' ? { ...g, tapInstant: false, tapCooldownSec: 15 } : g)) });
     await act('goto', { index: sceneIdx('g_toy') });
     await act('next'); // スタート（3秒のカウントダウン）
     await sleep(3100);
@@ -523,8 +588,79 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(mine && mine.spots.length === 10 && mine.teams.some((t) => t.tid === 'tA' && t.marks.length === 4 && t.hits.length === 3), '会場画面に答えとチームの丸');
     scr.close();
     await act('do', { id: 'result' });
-    await setCool(15); // 元に戻す（このあとのリハーサルのダミーも待ち時間ありで丸を付ける）
-    console.log('✓ 間違い探し（丸を付けたらチーム全員15秒待ち・消すのはいつでも・別チームは関係なし・チーム全員が丸を付けて全員に共有・同時に押しても消えない・丸の上で消す・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
+    console.log('✓ 間違い探し・その場で判定 OFF（丸を付けたらチーム全員15秒待ち・消すのはいつでも・別チームは関係なし・チーム全員が丸を付けて全員に共有・同時に押しても消えない・丸の上で消す・最大10個・提出は代表者・指のずれも当たり・会場に答え）');
+  }
+
+  // ---------- 間違い探し・その場で判定（当たり ○ はチームで共有・はずれ × はチーム全員10秒ストップ・全部見つけたら自動で終わり） ----------
+  {
+    await act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_toy' ? { ...g, tapInstant: true, tapCooldownSec: 10 } : g)) });
+    // AAガールズ（tC）の人もログイン（全チームが全部見つけたら時間を待たずに締切）
+    const tcPid = C().participants.find((p) => p.teamId === 'tC' && p.role !== 'child' && p.competing !== false).id;
+    const pc = client({ role: 'player' });
+    await waitFor(() => pc.connected, 'tC connect');
+    assert.ok((await pc.call('player:claim', { pid: tcPid })).ok);
+    await act('resetGame', { gameId: 'g_toy' });
+    await act('goto', { index: sceneIdx('g_toy') });
+    await act('next'); // スタート
+    await sleep(3100);
+    const toy = G('g_toy');
+    const pq = await waitFor(() => P.p02.state.me.play && P.p02.state.me.play.tapInstant && P.p02.state.me.play.questions && P.p02.state.me.play.questions[0], 'toy question');
+    const q = toy.questions.find((x) => x.id === pq.id);
+    const tap = (who, x, y, qid = q.id, remove = false) => (who === 'pc' ? pc : P[who]).call('player:tap', { gameId: 'g_toy', qId: qid, x, y, remove });
+    const marks = (who, qid = q.id) => ((P[who].state.me.play.drafts || {})[qid] || {}).value || [];
+    const far = (qq) => { for (let y = 3; y < 98; y += 4) for (let x = 3; x < 98; x += 4) if (qq.spots.every((sp) => Math.hypot(sp.x - x, (sp.y - y) * (qq.aspect || 0.75)) > sp.r * 2.5)) return [x, y]; return null; };
+    const [fx0, fy0] = far(q);
+    // 当たり：指のずれ（半径の 1.3 倍）でも当たり。○ は違いの場所に付き、チーム全員に出る。待ち時間なし
+    r = await tap('p02', q.spots[0].x + q.spots[0].r * 1.3, q.spots[0].y);
+    assert.ok(r.ok && r.hit && r.count === 1 && !r.done, '当たり：' + JSON.stringify(r));
+    await waitFor(() => marks('p05').length === 1, '子供のスマホにも ○');
+    assert.deepStrictEqual([marks('p01')[0].x, marks('p01')[0].y], [q.spots[0].x, q.spots[0].y], '○ は違いの場所に');
+    r = await tap('p01', q.spots[1].x, q.spots[1].y); assert.ok(r.ok && r.hit, '当たりのあとは待たない');
+    r = await tap('p05', q.spots[0].x, q.spots[0].y); assert.ok(r.ok && r.dup, 'もう見つけた場所');
+    r = await tap('p01', q.spots[0].x, q.spots[0].y, q.id, true); assert.ok(r.ok && !r.removed && marks('p01').length === 2, '○ は消せない');
+    // はずれ：× ・チーム全員が10秒ストップ（別のチームは関係なし）
+    r = await tap('p02', fx0, fy0);
+    assert.ok(r.ok && r.miss && r.wait === 10, 'はずれ：' + JSON.stringify(r));
+    r = await tap('p01', q.spots[2].x, q.spots[2].y);
+    assert.ok(!r.ok && r.locked && r.wait >= 9 && r.wait <= 10, '10秒ストップ：' + JSON.stringify(r));
+    assert.ok(r.error.includes(person('p02').name), 'はずれた人の名前：' + r.error);
+    await waitFor(() => P.p05.state.me.play.tapLock && P.p05.state.me.play.tapLock[q.id] && P.p05.state.me.play.tapLock[q.id].by === 'p02', 'チーム全員のスマホに待ち時間');
+    await waitFor(() => P.p01.state.me.play.tapMiss && P.p01.state.me.play.tapMiss[q.id] && P.p01.state.me.play.tapMiss[q.id][0].by === 'p02', 'チームのスマホに ×');
+    const oq = P.p07.state.me.play.questions[0];
+    const oFull = toy.questions.find((x) => x.id === oq.id);
+    r = await tap('p07', oFull.spots[0].x, oFull.spots[0].y, oq.id); assert.ok(r.ok && r.hit, '別のチームは待たない');
+    r = await P.p01.call('player:submitSheet', { gameId: 'g_toy' });
+    assert.ok(!r.ok && /自動で終わり/.test(r.error), '提出ボタンはない');
+    // 待ち時間を 1 秒にして、のこりを全部見つける → 自動で終わり（その時刻が記録される）
+    await act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_toy' ? { ...g, tapCooldownSec: 1 } : g)) });
+    await sleep(1100);
+    for (let i = 2; i < q.spots.length; i++) { r = await tap(i % 2 ? 'p01' : 'p02', q.spots[i].x, q.spots[i].y); assert.ok(r.ok && r.hit, 'spot ' + i + ' ' + JSON.stringify(r)); }
+    assert.ok(r.done, '全部見つけた');
+    await waitFor(() => P.p05.state.me.play.submitted && P.p05.state.me.play.submitted.complete, 'チーム全員に「全部見つけた」');
+    r = await tap('p05', fx0, fy0); assert.ok(!r.ok && /全部見つけました/.test(r.error));
+    const scr = client({ role: 'screen' });
+    const lv = await waitFor(() => scr.state.view && scr.state.view.game && scr.state.view.game.tapLive, 'venue live frames');
+    const mineLive = lv.find((t) => t.tid === 'tA');
+    assert.ok(mineLive.done && mineLive.found.length === 10 && mineLive.sec >= 0, '会場画面：全部見つけた ' + JSON.stringify({ ...mineLive, found: mineLive.found.length }));
+    assert.strictEqual(lv.find((t) => t.tid === 'tB').found.length, 1);
+    assert.strictEqual(A().live.phase, 'play', 'ほかのチームがまだなので続く');
+    // 残りの2チームも全部見つける → 時間を待たずに締切
+    for (let i = 1; i < oFull.spots.length; i++) { r = await tap('p07', oFull.spots[i].x, oFull.spots[i].y, oq.id); assert.ok(r.ok && r.hit, JSON.stringify(r)); }
+    const cq = await waitFor(() => pc.state.me && pc.state.me.play && pc.state.me.play.questions && pc.state.me.play.questions[0], 'tC question');
+    const cFull = toy.questions.find((x) => x.id === cq.id);
+    for (let i = 0; i < cFull.spots.length; i++) { r = await tap('pc', cFull.spots[i].x, cFull.spots[i].y, cq.id); assert.ok(r.ok && r.hit, JSON.stringify(r)); }
+    await waitFor(() => A().live.phase === 'closed', '全チームが全部見つけたら締切');
+    const before = Object.fromEntries(tA.map((pid) => [pid, coins(pid)]));
+    await act('next'); // 答え
+    await waitFor(() => P.p01.state.view.game.teamRank, 'team rank');
+    const tr = P.p01.state.view.game.teamRank;
+    assert.deepStrictEqual(tr.map((x) => [x.sid, x.rank, x.found, x.done]), [['tA', 1, 10, true], ['tB', 2, 10, true], ['tC', 3, 10, true]], '同じ数なら先に見つけたチームが上');
+    for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 130, `10か所 +100 ＋ 1位 +30：${pid}`);
+    scr.close();
+    pc.close();
+    await act('do', { id: 'result' });
+    await act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_toy' ? { ...g, tapCooldownSec: 10 } : g)) });
+    console.log('✓ 間違い探し・その場で判定（当たり ○ は違いの場所に・チームで共有・消せない／はずれ × はチーム全員10秒ストップ・別チームは関係なし／提出なし・全部見つけたら自動で終わり・全チームそろったら締切／会場に各チームの絵と ○／順位は 個数 → 早さ）');
   }
 
   // ---------- 子供は個人戦に出ない ----------
@@ -643,11 +779,16 @@ const waitFor = async (fn, label, ms = 4000) => {
   const view = client({ role: 'screen' });
   await waitFor(() => view.state.view && view.state.view.rehearsal && view.state.view.rehearsal.speed === 60, '会場画面にリハーサル表示');
   const competing = C().participants.filter((p) => p.competing !== false).map((p) => p.id);
-  await waitFor(() => competing.every((pid) => A().live.logins[pid]), 'ダミー参加者がログイン', 5000);
-  assert.strictEqual(A().live.auto.wait, 'manual', 'ロビーは「本番スタート」待ち');
+  assert.strictEqual(A().live.auto.wait, 'manual', '開始前の待機は「本番スタート」待ち');
   assert.ok(A().nextAction.start && /本番スタート/.test(A().nextAction.label));
+  await sleep(600);
+  assert.ok(!competing.every((pid) => A().live.logins[pid]), '開始前の待機ではダミーはログインしない');
   const t0 = Date.now();
-  await act('next'); // 本番スタート
+  await act('next'); // 本番スタート → Vol.1 → ログイン待機（ダミーがログイン → 全員そろったら自動で部隊紹介へ）
+  const iLobby = C().scenes.findIndex((s) => s.id === 's00');
+  await waitFor(() => A().live.sceneIndex >= iLobby, 'ログイン待機', 20000);
+  await waitFor(() => competing.every((pid) => A().live.logins[pid]), 'ダミー参加者がログイン', 8000);
+  await waitFor(() => A().live.sceneIndex > iLobby, '全員そろったら部隊紹介へ', 8000);
   const s17 = C().scenes.findIndex((s) => s.id === 's17');
   await waitFor(() => A().live.sceneIndex === s17 - 1 && A().live.auto && A().live.auto.wait === 'manual', '最終ランキングの前で止まる', 240000);
   const blockSec = (Date.now() - t0) / 1000;
@@ -670,14 +811,15 @@ const waitFor = async (fn, label, ms = 4000) => {
   }
   // チーム戦の答えは代表者（tA は p01）だけ
   const liveFile = JSON.parse(fs.readFileSync(path.join(TMP, 'live.json'), 'utf8'));
-  for (const g of C().games.filter((x) => x.scope === 'team')) {
+  // （その場で判定の間違い探しは提出がなく、チームのだれが見つけてもよい）
+  for (const g of C().games.filter((x) => x.scope === 'team' && !x.tapInstant)) {
     const gs = liveFile.games[g.id];
     const bys = [];
     for (const byQ of Object.values(gs.answers)) for (const [sid, a] of Object.entries(byQ)) if (sid === 'tA') bys.push(a.by);
     for (const [sid, sub] of Object.entries(gs.submitted)) if (sid === 'tA' && sub.by) bys.push(sub.by);
     assert.ok(bys.length && bys.every((b) => b === 'p01'), `${g.title}：東京一家の回答は代表者だけ（${bys.join(',')}）`);
   }
-  // 間違い探し：丸を付けたら待ち時間（15秒・60倍速で0.25秒）があっても、ダミーは待ってから次の丸を付ける
+  // 間違い探し：はずれのあとの待ち時間（10秒・60倍速で0.17秒）があっても、ダミーは待ってから次の ○ を見つける
   const toyMarks = Object.values(liveFile.games.g_toy.answers).flatMap((byQ) => Object.values(byQ).map((a) => (a.value || []).length));
   assert.ok(Math.max(0, ...toyMarks) >= 2, '待ち時間のあとも丸を付けられる：' + toyMarks.join(','));
   // 子供のポイント＝チーム戦でチームが得たポイント
