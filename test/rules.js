@@ -279,6 +279,51 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(L2.games.g_case.hunt.p01, '捜査中の記録はそのまま');
     console.log('✓ 前の個人戦の FINAL MISSION → チーム戦（12分・新しい謎と資料・運営の曲と書きかえはそのまま・個人戦で試した記録と COIN は取り消し・本番の捜査中は次の起動で）');
   }
+  // ---------- チーム戦の FINAL（前の版）→「AI に質問してもOK」・推理メモ・推理のまとめ を入れる（運営の書きかえはそのまま） ----------
+  {
+    const TMPA = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-ai-'));
+    const c = seedContent();
+    const ids = [...fs.readFileSync(path.join(__dirname, '..', 'lib', 'store.js'), 'utf8').matchAll(/id: '(20\d\d-\d\d-\d\d-[a-z0-9-]+)'/g)].map((m) => m[1]);
+    c.upgradesApplied = ids.filter((id) => id !== '2026-12-22-final-ai-link');
+    const g = c.games.find((x) => x.id === 'g_case');
+    delete g.hunt.tip; delete g.hunt.conclusion;
+    for (const q of g.questions) delete q.lead;
+    g.questions.find((q) => q.id === 'case_p2').lead = '運営が書いたメモ';
+    g.rules[0] = 'チーム戦・捜査12分（スマホで調べてOK）';
+    g.navigator.text = '運営が書きかえた説明';
+    // 前の初期データの文（答え・ヒント・地図のピン）。1つは運営が書きかえたもの
+    const oldQ = (id) => g.questions.find((q) => q.id === id);
+    oldQ('case_p4').answer = '0\n0人\nゼロ\nれい\nいない\nだれもいない\n誰もいない';
+    oldQ('case_p5').hints[0] = '「いろはにほへと ちりぬるを…」の何番目の文字かを表している。゛は濁点';
+    oldQ('case_final').answer = 'AIハヤト\nAIはやと\nAI HAYATO\nエーアイハヤト\nAI隼人';
+    oldQ('case_final').prompt = 'SYS-0318 の正体――景品をひとり占めしようとした黒幕の名前を入力せよ';
+    oldQ('case_p1').answer = '20\n運営が足した答え';
+    g.hunt.map.pins.find((x) => x.id === 'm7').detail = 'ステージ（CAM 02）\n17:45〜18:05　中倉がステージ横で MISSION 01 の画面を進行している姿が、ずっと映っている';
+    fs.writeFileSync(path.join(TMPA, 'content.json'), JSON.stringify(c));
+    const r = require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const st = new Store(); process.stdout.write(JSON.stringify(st.content));`],
+    { env: { ...process.env, DATA_DIR: TMPA, MEDIA_DIR: path.join(TMPA, 'media') }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const u = JSON.parse(r.stdout);
+    assert.ok(u.upgradesApplied.includes('2026-12-22-final-ai-link'));
+    const ug = u.games.find((x) => x.id === 'g_case');
+    assert.ok(/AI に質問してもOK/.test(ug.hunt.tip), 'スマホに「AI に質問してもOK」');
+    assert.ok(/AI に質問してもOK/.test(ug.rules[0]), 'ルールにも');
+    assert.ok(/SYS-0318/.test(ug.hunt.conclusion) && !/AIハヤト|AI HAYATO/.test(ug.hunt.conclusion), '推理のまとめ（名前は書かない）');
+    assert.ok(ug.questions.filter((q) => !q.final).every((q) => q.lead), '謎ごとの「わかったこと」');
+    assert.strictEqual(ug.questions.find((q) => q.id === 'case_p2').lead, '運営が書いたメモ', '運営が書いたものはそのまま');
+    assert.strictEqual(ug.navigator.text, '運営が書きかえた説明', '運営が書きかえた説明はそのまま');
+    const uq = (id) => ug.questions.find((q) => q.id === id);
+    assert.ok(uq('case_p4').answer.split('\n').includes('0名'), '謎4：「0名」も正解');
+    assert.ok(/ゐ・ゑ/.test(uq('case_p5').hints[0]), '謎5のヒント：ゐ・ゑ も数える');
+    assert.ok(uq('case_final').answer.split('\n').includes('AIハヤトくん'), '告発：「AIハヤトくん」も正解');
+    assert.ok(!uq('case_final').answer.split('\n').some((x) => ['はやと', 'ハヤト', 'HAYATO'].includes(x)), '「はやと」だけは不正解のまま');
+    assert.ok(/名札/.test(uq('case_final').prompt), '告発の問い：名札と同じ名前で');
+    assert.strictEqual(uq('case_p1').answer, '20\n運営が足した答え', '運営が書きかえた答えはそのまま');
+    assert.ok(/本番の準備/.test(ug.hunt.map.pins.find((x) => x.id === 'm7').detail), 'ピン7：本番の準備');
+    console.log('✓ FINAL MISSION：「AI に質問してもOK」・推理メモ・推理のまとめ を保存済みデータに追加（運営の書きかえはそのまま）');
+  }
 
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
@@ -1268,6 +1313,23 @@ const waitFor = async (fn, label, ms = 4000) => {
     for (const d of [RD, D0, D1, D2, D3, D4, D5]) fs.rmSync(d, { recursive: true, force: true });
     if (prevEnv === undefined) delete process.env.ROSTER_FILE; else process.env.ROSTER_FILE = prevEnv;
     console.log('✓ 本番の名簿ファイル（lib/data/roster.json）：初期データ・サンプルの名簿は入れ替え（ID・ログインは引き継ぎ）・読み込み済みの名簿は写真と代表者だけ補う・本番の進行中は入れ替えない');
+  }
+
+  // ---------- FINAL MISSION：答えの書き方（よくある書き方は正解・子どもの「はやと」や「SYS-0318」だけは不正解） ----------
+  {
+    const { Engine } = require('../lib/engine');
+    const content = seedContent();
+    const eng = new Engine({ content, live: { games: {}, ledger: [] }, save() {}, saveLive() {} });
+    const g = content.games.find((x) => x.id === 'g_case');
+    const ok = (id, v) => eng.evaluate(g, g.questions.find((q) => q.id === id), v).correct;
+    const yes = [['case_final', 'AIハヤト'], ['case_final', 'ＡＩ　はやと'], ['case_final', 'AIハヤトくん'], ['case_final', '案内ＡＩ・ハヤト'], ['case_final', 'エーアイ・ハヤト'],
+      ['case_p1', '２０'], ['case_p1', 'にじゅう'], ['case_p2', 'サーバ'], ['case_p2', 'Server Room'], ['case_p3', 'SYSー0318'], ['case_p3', 'sys－0318'],
+      ['case_p4', '0名'], ['case_p4', '〇'], ['case_p4', '０人'], ['case_p5', 'ボクノシワザ'], ['case_p5', 'ぼくのしわざだ'], ['case_p6', 'けいひん欲しい']];
+    const no = [['case_final', 'はやと'], ['case_final', 'ハヤト'], ['case_final', 'HAYATO'], ['case_final', 'SYS-0318'], ['case_final', '案内AI'], ['case_final', 'AI'],
+      ['case_p1', '21'], ['case_p2', '司令室'], ['case_p3', '0312'], ['case_p4', '1'], ['case_p5', 'ぼやおひわぎ']];
+    for (const [id, v] of yes) assert.ok(ok(id, v), `${id}「${v}」は正解`);
+    for (const [id, v] of no) assert.ok(!ok(id, v), `${id}「${v}」は不正解`);
+    console.log('✓ FINAL MISSION の答えの書き方（0名・SYSー0318・AIハヤトくん などは正解／はやと・ハヤト・SYS-0318 だけでは不正解）');
   }
 
   admin.close(); view.close();
