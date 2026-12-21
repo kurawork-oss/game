@@ -548,8 +548,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   const adj = admin.state.admin.live.ledger.filter((e) => e.by === 'admin').pop();
   await act('ledgerToggle', { id: adj.id, undone: true });
   assert.strictEqual(coins('p11'), p11now);
-  await act('mission', { missionId: 'mi1', pid: 'p11', done: true });
-  await act('mission', { missionId: 'mi1', pid: 'p11', done: true });
+  assert.strictEqual(admin.state.content.missions.length, 0, 'サイドミッションは初めは なし');
+  await act('saveContent', { key: 'missions', value: [{ id: 'mi_t', title: 'テストの任務', description: '', coin: 10, assignees: [] }] });
+  await act('mission', { missionId: 'mi_t', pid: 'p11', done: true });
+  await act('mission', { missionId: 'mi_t', pid: 'p11', done: true });
   assert.strictEqual(coins('p11'), p11now + 10, 'mission once');
   console.log('✓ 手動調整・取消・ミッション（重複なし）');
 

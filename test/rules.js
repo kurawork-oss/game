@@ -118,7 +118,11 @@ const waitFor = async (fn, label, ms = 4000) => {
   for (const e of legacy.evidence) { e.title = '旧 ' + e.id; e.detail = 'FILE X'; }
   legacy.evidence.find((e) => e.id === 'E-03').image = 'my_photo.png';
   legacy.characters.find((x) => x.id === 'hayato').role = '案内AI（H-01）';
-  legacy.missions.find((x) => x.id === 'mi2').title = '合言葉「FILE X は無事」を誰かに言わせろ';
+  legacy.missions = [
+    { id: 'mi1', title: '他チームの3人と握手せよ', description: '任務中・移動中に他部隊のエージェント3人と握手する。達成したら運営に申告。', coin: 10, assignees: [] },
+    { id: 'mi2', title: '合言葉「FILE X は無事」を誰かに言わせろ', description: '自分から言ってはいけない。会話で自然に引き出すこと。', coin: 15, assignees: [] },
+    { id: 'mi3', title: '運営が足した任務', description: '', coin: 5, assignees: [] },
+  ];
   // リハーサル2回目の前のデータ：間違い探しは捜索5分30秒・順位ボーナスなし／MISSION 04 は以前の3盤面／Vol.1 は 3分／MISSION 03 の背景動画なし
   legacyToy.timeLimit = 330; delete legacyToy.rankBonus;
   legacy.scenes.find((x) => x.gameId === 'g_toy').duration = 495;
@@ -567,7 +571,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
     assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
     assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
-    assert.ok(!/FILE X/.test(C().missions.find((x) => x.id === 'mi2').title));
+    assert.deepStrictEqual(C().missions.map((m) => m.id), ['mi3'], 'サイドミッション2つ（握手・合言葉）は外す。運営が足したものはそのまま');
     const end = C().scenes.find((s) => s.type === 'ending');
     assert.strictEqual(end.video, '', 'エンディングは動画なし（黒い画面のエンドロール）');
     assert.strictEqual(end.bgm, 'bgm_ending.mp3');
