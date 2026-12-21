@@ -313,6 +313,12 @@ p.fast-line { margin: 10px 0 0; font-size: 14px; color: var(--gold, #d6b46a); }
 
 /* ---- FINAL MISSION（謎解き捜査） ---- */
 .hunt-status .hs-row { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.hunt-status .hs-team { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted, #b7a585); }
+.hunt-status .hs-team { flex-wrap: wrap; row-gap: 2px; }
+.hunt-status .hs-team b { color: var(--gold-hi); font-size: 15px; white-space: nowrap; }
+.hunt-status .hs-team span { flex-basis: 100%; font-size: 12px; }
+.hunt-status .hs-team .emblem { width: 26px; height: 26px; }
+.hunt-q .hq-by { margin-left: 6px; font-size: 12px; color: var(--muted, #b7a585); }
 .hunt-status .hs-n { display: flex; align-items: baseline; gap: 4px; }
 .hunt-status .hs-n b { font-family: var(--mono); font-size: 30px; color: var(--gold-hi); }
 .hunt-status .hs-n small { font-size: 12px; color: var(--muted, #b7a585); }

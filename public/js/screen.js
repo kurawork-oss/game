@@ -174,6 +174,8 @@
       vv: videoVisible,
     });
     const main = $('#main');
+    // 捜査が終わったら（締切・集計・次の場面）右下のお知らせを消す（結果の文字にかぶらないように）
+    if (!(g && g.mode === 'hunt' && V.phase === 'play')) { const hp = $('#huntPops'); if (hp) hp.remove(); }
     if (key !== lastKey) {
       lastKey = key;
       main.innerHTML = renderScene();
@@ -749,13 +751,15 @@
       return `<div class="hunt-done">
         <div class="code-label">CASE CLOSED</div><div class="big-title" style="font-size:96px">捜査終了</div>
         <div class="sub-title"><span data-slot="huntcount"></span></div>
-        <div class="hd-puzzles">${(H.puzzles || []).map((q) => `<div class="hd-q"><span class="n">謎 ${q.no}</span><b>${esc(q.title)}</b><span class="c">${q.solvedBy} 人が解決</span></div>`).join('')}</div>
+        <div class="hd-puzzles">${(H.puzzles || []).map((q) => `<div class="hd-q"><span class="n">謎 ${q.no}</span><b>${esc(q.title)}</b><span class="c">${q.solvedBy} ${H.scope === 'team' ? 'チーム' : '人'}が解決</span></div>`).join('')}</div>
         <div class="sub-title muted">黒幕の正体は――このあとの映像で</div></div>`;
     }
+    const team = H.scope === 'team';
     const msg = g.phase === 'closed' ? 'TIME UP ・ 捜査終了'
-      : 'スマホの「地図」「資料」で手がかりを集め、6つの謎を解け！ 全部解いたら黒幕を告発（1回だけ）';
+      : team ? 'スマホの「地図」「資料」で手がかりを集め、チームで6つの謎を解け！ 調べてもOK。全部解いたら代表者が黒幕を告発（チームで1回だけ）'
+        : 'スマホの「地図」「資料」で手がかりを集め、6つの謎を解け！ 全部解いたら黒幕を告発（1回だけ）';
     const banner = g.phase !== 'play' ? ''
-      : H.lastChance ? `<div class="hunt-ban last">⏰ 残りわずか ・ 謎が残っていても、だれでも告発できる！</div>`
+      : H.lastChance ? `<div class="hunt-ban last">⏰ 残りわずか ・ 謎が残っていても、${team ? '代表者が' : 'だれでも'}告発できる！</div>`
         : H.hints ? `<div class="hunt-ban">💡 ヒント ${H.hints} / ${(H.hintAt || []).length} 解禁中</div>` : '';
     return `<div class="hunt-live">
       <div class="hl-map panel"><div class="hl-title">${esc((H.map && H.map.title) || '会場フロアマップ')}</div>${Z.caseMap(H.map, { big: true })}
@@ -774,13 +778,26 @@
     if (!H) return '';
     const n = (H.board || []).length;
     const done = (H.board || []).filter((b) => b.solved >= H.total).length;
-    return `告発 <b class="gold">${(H.accusers || []).length}</b> / ${n} 人 ・ 全部解いた <b class="gold">${done}</b> 人`;
+    const u = H.scope === 'team' ? 'チーム' : '人';
+    return `告発 <b class="gold">${(H.accusers || []).length}</b> / ${n} ${u} ・ 全部解いた <b class="gold">${done}</b> ${u}`;
   }
   function huntBoardSlot() {
     const g = V.game;
     const H = g && g.mode === 'hunt' ? g.hunt : null;
     if (!H) return '';
     const board = H.board || [];
+    if (H.scope === 'team') {
+      // チーム戦：チームごとに、謎1〜6の ◯（解いた謎の場所に）と告発の順番
+      return board.map((b) => {
+        const t = T(b.sid) || {};
+        const done = new Set(b.done || []);
+        const dots = (H.puzzles || []).map((q) => `<i class="${done.has(q.id) ? 'on' : ''}">${q.no}</i>`).join('');
+        const state = b.accused ? `<span class="ac">告発 #${b.accused}</span>` : b.solved >= H.total ? '<span class="al">全部解いた！</span>' : `<span class="ct">${b.solved} / ${H.total}</span>`;
+        return `<div class="hb-team big${b.accused ? ' acc' : b.solved >= H.total ? ' all' : ''}" style="--team:${esc(t.color || '#c9a45c')}">
+          <div class="hb-th">${Z.emblem(t)}<span class="tn">${esc(t.name || '')}</span>${state}</div>
+          <div class="hb-dots">${dots}</div></div>`;
+      }).join('');
+    }
     return V.teams.map((t) => {
       const rows = board.filter((b) => (P(b.pid) || {}).teamId === t.id);
       if (!rows.length) return '';
@@ -795,6 +812,7 @@
   // 会場画面の右下に小さく出すお知らせ（告発した・全部解いた・ヒント解禁）
   function huntPop(html, color) {
     // 地図の左下に出す（右の進み具合にかぶらないように）。たくさん来たら古いものから消す（最大3つ）
+    if (!V || V.phase !== 'play') return;
     let box = $('#huntPops');
     if (!box) { box = document.createElement('div'); box.id = 'huntPops'; $('#stage').appendChild(box); }
     while (box.children.length >= 3) box.firstElementChild.remove();
@@ -1036,19 +1054,32 @@
         case 'notice': showNotice(); break;
         case 'submit': if (unlocked && !preview) Z.playSfx('notice'); break;
         case 'huntAccuse': {
-          const p = P(f.data.pid);
-          const t = p ? T(p.teamId) || {} : {};
+          const p = f.data.pid ? P(f.data.pid) : null;
+          const tm = p ? null : T(f.data.sid);
+          const t = p ? T(p.teamId) || {} : tm || {};
           if (p) huntPop(`${Z.avatar(p)}<span><b>${esc(p.name)}</b> が告発！ <small>${f.data.order ? `${f.data.order}番目` : ''}</small></span>`, t.color);
+          else if (tm) huntPop(`${Z.emblem(tm)}<span><b>${esc(tm.name)}</b> が告発！ <small>${f.data.order ? `${f.data.order}番目` : ''}</small></span>`, t.color);
           if (unlocked && !preview) Z.playSfx('evidence');
           break;
         }
         case 'huntAll': {
-          const p = P(f.data.pid);
-          const t = p ? T(p.teamId) || {} : {};
+          const p = f.data.pid ? P(f.data.pid) : null;
+          const tm = p ? null : T(f.data.sid);
+          const t = p ? T(p.teamId) || {} : tm || {};
           if (p) huntPop(`${Z.avatar(p)}<span><b>${esc(p.name)}</b> が謎を全部解いた！</span>`, t.color);
+          else if (tm) huntPop(`${Z.emblem(tm)}<span><b>${esc(tm.name)}</b> が謎を全部解いた！</span>`, t.color);
           break;
         }
-        case 'huntMark': huntPop(f.data.kind === 'last' ? '<span>⏰ <b>残りわずか</b> ・ だれでも告発できる！</span>' : `<span>💡 <b>ヒント ${f.data.hints}</b> が解禁！</span>`, '#d6b46a'); break;
+        case 'huntSolve': {
+          const tm = T(f.data.sid);
+          if (tm) huntPop(`${Z.emblem(tm)}<span><b>${esc(tm.name)}</b> 謎 ${f.data.no} を解いた！ <small>${esc(f.data.name || '')}</small></span>`, tm.color);
+          break;
+        }
+        case 'huntMark': {
+          const team = V.game && V.game.hunt && V.game.hunt.scope === 'team';
+          huntPop(f.data.kind === 'last' ? `<span>⏰ <b>残りわずか</b> ・ ${team ? '代表者が' : 'だれでも'}告発できる！</span>` : `<span>💡 <b>ヒント ${f.data.hints}</b> が解禁！</span>`, '#d6b46a');
+          break;
+        }
         default: break;
       }
     }

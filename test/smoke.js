@@ -384,7 +384,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(admin.state.admin.live.evidenceUnlocked.includes('E-04'), 'MISSION 04 で捜査資料 04');
   console.log('✓ 記憶ゲーム（3セット・3×3 画像つき → 名前だけ → 盤面うめ・セットごとの秒数・置き直し・満点100）');
 
-  // ---------- FINAL MISSION：謎解き捜査（hunt / 個人・地図と資料と6つの謎はスマホ → 全部解いた人から黒幕を告発・1回だけ） ----------
+  // ---------- FINAL MISSION：謎解き捜査（hunt / チーム戦・地図と資料と6つの謎はスマホ → 謎を全部解いたチームの代表者が黒幕を告発・1回だけ） ----------
   for (const pid of ['p08', 'p12']) {
     const s2 = client({ role: 'player' });
     await waitFor(() => s2.connected, 'player connect');
@@ -394,90 +394,114 @@ const waitFor = async (fn, label, ms = 4000) => {
   }
   const hg = G('g_case');
   assert.strictEqual(hg.mode, 'hunt');
-  assert.strictEqual(hg.scope, 'individual');
+  assert.strictEqual(hg.scope, 'team', 'FINAL MISSION はチーム戦');
+  assert.strictEqual(hg.teamDraft, 'all', 'チームのだれでも謎を解ける');
   assert.strictEqual(hg.secretAnswer, true, '告発の答えは Vol.6 まで伏せる');
+  assert.strictEqual(hg.timeLimit, 720, '捜査 12分');
+  assert.deepStrictEqual(hg.hunt.speedBonus, [30, 20, 10], 'チームの早い順ボーナス');
   const hq = hg.questions.filter((q) => !q.final);
   const fq = hg.questions.find((q) => q.final);
   assert.strictEqual(hq.length, 6, '謎は6つ');
+  assert.ok(hq.every((q) => (q.hints || []).length === 2 && /豆知識/.test(q.explanation || '')), '謎ごとにヒント2つと豆知識つきの解説');
   assert.ok(fq && fq.type === 'text', '告発は文字入力');
   assert.strictEqual(hg.hunt.map.pins.length, 10, '地図のピン10か所');
   assert.strictEqual(sceneIdx('g_filex'), -1, '前の FINAL MISSION（4ステージ）はタイムラインから外す');
   assert.strictEqual(sceneIdx('g_culprit'), -1, '「犯人の特定」の場面もなし');
   assert.strictEqual(C.scenes[sceneIdx('g_case') + 1].id, 's16', 'FINAL MISSION のあとは Vol.6');
-  // ヒント・残りわずかを早く確かめるため、このテストではヒント 2秒・残りわずか（だれでも告発）を開始 4秒後にする
-  await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_case' ? { ...g, hunt: { ...g.hunt, hintAt: [2, 400], lastChanceSec: 596 } } : g)) });
+  // 代表者：東京一家＝前田社長（ログイン済み → 代表者だけが告発）、AAガールズ＝三ヶ尻（一度もログインしていない → チームの大人が代わりに告発）、福岡＝代表者なし
+  await act('setLeader', { teamId: 'tA', pid: 'p01' });
+  await act('setLeader', { teamId: 'tC', pid: 'p13' });
+  // ヒント・残りわずかを早く確かめるため、このテストではヒント 2秒・残りわずか（代表者ならだれでも告発）を開始 4秒後にする
+  await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_case' ? { ...g, hunt: { ...g.hunt, hintAt: [2, 400], lastChanceSec: 716 } } : g)) });
   await act('goto', { index: sceneIdx('g_case') });
   assert.strictEqual(admin.state.admin.live.evidenceUnlocked.length, 8, 'FINAL MISSION の始めに捜査資料8点がそろう');
   assert.deepStrictEqual(P.p01.state.view.game.hunt.puzzles, [], '説明の間は謎を配らない');
   assert.ok(!P.p01.state.me.play.hunt, '説明の間はスマホの捜査なし');
-  const hBefore = Object.fromEntries(['p01', 'p05', 'p07', 'p08', 'p11', 'p12'].map((pid) => [pid, coins(pid)]));
-  await act('next'); // 捜査スタート（10分）
+  const hPids = ['p01', 'p02', 'p05', 'p06', 'p07', 'p08', 'p09', 'p10', 'p11', 'p12', 'p13', 'p15'];
+  const hBefore = Object.fromEntries(hPids.map((pid) => [pid, coins(pid)]));
+  await act('next'); // 捜査スタート（12分）
   assert.strictEqual(admin.state.admin.live.phase, 'play');
-  assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 600, '捜査 10分');
+  assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 720, '捜査 12分');
   await waitFor(() => Date.now() >= admin.state.admin.live.timer.startsAt + 50, 'hunt countdown', 6000);
   await waitFor(() => P.p01.state.view.game.hunt.puzzles.length === 6, 'puzzles arrive');
   const vh = P.p01.state.view.game.hunt;
+  assert.strictEqual(vh.scope, 'team');
   assert.ok(vh.puzzles.every((q) => !('answer' in q) && !('explanation' in q)), '謎の答え・解説は送らない');
   assert.ok(vh.puzzles.find((q) => q.diagram && q.diagram.kind === 'amida'), 'アミダの図');
   const vtxt = JSON.stringify(P.p01.state.view) + JSON.stringify(P.p01.state.me);
   assert.ok(!vtxt.includes('ぼくのしわざ') && !vtxt.includes('けいひんほしい'), '答えはスマホにも会場画面にも出さない');
   assert.ok(vh.map && vh.map.pins.length === 10, '地図はスマホと会場画面に');
-  // まちがえると 8秒 ストップ
+  await waitFor(() => P.p01.state.me.play.hunt && P.p05.state.me.play.hunt, 'hunt on phones');
+  assert.strictEqual(P.p01.state.me.play.hunt.team, true);
+  assert.strictEqual(P.p01.state.me.play.hunt.canSubmit, true, '代表者は告発できる');
+  assert.strictEqual(P.p05.state.me.play.hunt.canSubmit, false, '代表者でない人は告発できない');
+  assert.strictEqual(P.p05.state.me.play.hunt.leaderName, '前田社長');
+  // まちがえると その人だけ 8秒 ストップ（チームのほかの人は答えられる）
   r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '19' });
   assert.ok(r.ok && !r.correct && r.lockUntil > Date.now() + 6000, 'まちがい → 8秒ストップ');
-  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
+  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[1].id, value: 'サーバー室' });
   assert.ok(!r.ok, 'ストップ中は答えられない');
-  r = await P.p01.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
-  assert.ok(!r.ok, '謎を解かないと告発できない');
   r = await P.p05.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
-  assert.ok(!r.ok, '子供は個人戦に出ない');
-  // 好きな順に解ける・その場で 10 COIN・表記ゆれ OK
-  const solveAll = async (pid, values) => {
-    for (const [i, v] of values.entries()) {
+  assert.ok(r.ok && r.correct, 'チームのほかの人は止まらない ' + (r.error || ''));
+  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
+  assert.ok(r.ok && r.already, 'チームのだれかが解いた謎は「もう解いた」');
+  await waitFor(() => P.p01.state.me.play.hunt.solved[hq[0].id], 'solve shared with the team');
+  assert.strictEqual(P.p01.state.me.play.hunt.solved[hq[0].id].byName, 'あいと', '解いた人の名前がチームに出る');
+  assert.ok(P.p01.state.me.play.hunt.solved[hq[0].id].fact, 'チーム全員に解説が出る');
+  assert.ok(!P.p07.state.me.play.hunt.solved[hq[0].id], 'ほかのチームには出ない');
+  r = await P.p05.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
+  assert.ok(!r.ok && /代表者/.test(r.error), '代表者でない人は告発できない');
+  r = await P.p01.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
+  assert.ok(!r.ok, '謎を全部解かないと告発できない');
+  // 好きな順に・チームで手分けして解ける・その場でチーム全員に 10 COIN・表記ゆれ OK
+  const solve = async (pid, list) => {
+    for (const [i, v] of list) {
       const rr = await P[pid].call('player:hunt', { gameId: 'g_case', qId: hq[i].id, value: v });
-      assert.ok(rr.ok && rr.correct, `${pid} 謎${i + 1} ${v} ${rr.error || ''}`);
+      assert.ok(rr.ok && rr.correct && !rr.already, `${pid} 謎${i + 1} ${v} ${rr.error || ''}`);
     }
   };
-  await solveAll('p07', ['20', 'サーバー室', 'SYS-0318', '0人', 'ぼくのしわざ', 'けいひんほしい']);
-  await waitFor(() => coins('p07') - hBefore.p07 === 60, 'puzzle coins right away');
-  r = await P.p07.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
-  assert.ok(r.ok && r.already, '解いた謎はもう一度数えない');
-  await waitFor(() => P.p07.state.me.play.hunt && P.p07.state.me.play.hunt.canAccuse === 'all', 'can accuse after all puzzles');
-  assert.ok(P.p07.state.me.play.hunt.solved[hq[0].id].fact, '解いた人には解説が出る');
-  assert.ok(!P.p01.state.me.play.hunt.solved[hq[0].id], '解いていない人には出ない');
-  r = await P.p07.call('player:accuse', { gameId: 'g_case', value: '   ' });
+  await solve('p07', [[0, '20'], [1, 'サーバー室'], [2, 'SYS-0318']]);
+  await solve('p08', [[3, '0人'], [4, 'ぼくのしわざ'], [5, 'けいひんほしい']]);
+  await waitFor(() => coins('p09') - hBefore.p09 === 60, 'puzzle coins go to every team member right away');
+  assert.strictEqual(coins('p07') - hBefore.p07, 60, 'チーム全員に');
+  assert.strictEqual(coins('p08') - hBefore.p08, 60, 'チーム全員に');
+  assert.strictEqual(coins('p10') - hBefore.p10, 60, '子供にもチームの COIN');
+  await waitFor(() => P.p07.state.me.play.hunt.canAccuse === 'all', 'team can accuse after all puzzles');
+  assert.strictEqual(P.p07.state.me.play.hunt.solved[hq[5].id].byName, '太田');
+  r = await P.p08.call('player:accuse', { gameId: 'g_case', value: '   ' });
   assert.ok(!r.ok, '空の告発は受け付けない');
-  r = await P.p07.call('player:accuse', { gameId: 'g_case', value: 'ＡＩ　はやと' });
-  assert.ok(r.ok && r.order === 1, '告発 1番目');
+  r = await P.p08.call('player:accuse', { gameId: 'g_case', value: 'ＡＩ　はやと' });
+  assert.ok(r.ok && r.order === 1, '告発 1番目（代表者なしのチームはだれでも）');
   r = await P.p07.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
-  assert.ok(!r.ok, '告発は1回だけ');
-  await solveAll('p11', ['20点', 'サーバーしつ', '0318', 'ゼロ', 'ぼくの仕業', 'けいひんほしい']);
-  r = await P.p11.call('player:accuse', { gameId: 'g_case', value: 'ai hayato' });
-  assert.ok(r.ok && r.order === 2, '告発 2番目');
-  await solveAll('p12', ['20', 'サーバー室', '0318', '0', 'ぼくのしわざ', 'けいひんほしい']);
+  assert.ok(!r.ok, '告発はチームで1回だけ');
+  await waitFor(() => P.p07.state.me.play.hunt.accused && P.p07.state.me.play.hunt.accused.byName === '太田', 'teammate sees the accusation');
+  await solve('p11', [[0, '20点'], [1, 'サーバーしつ'], [2, '0318']]);
+  await solve('p12', [[3, 'ゼロ'], [4, 'ぼくの仕業'], [5, 'keihinhoshii']]);
+  assert.strictEqual(P.p12.state.me.play.hunt.canSubmit, true, '代表者が一度もログインしていない → チームの大人が告発できる');
   r = await P.p12.call('player:accuse', { gameId: 'g_case', value: 'はやと' });
-  assert.ok(r.ok && r.order === 3, '告発 3番目（「はやと」だけ）');
-  await solveAll('p08', ['20', 'サーバー室']);
-  r = await P.p08.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
-  assert.ok(!r.ok, '2問だけでは告発できない');
-  assert.strictEqual(admin.state.admin.live.phase, 'play', 'まだ締め切らない');
-  // ヒント（2秒）・残りわずか（開始 4秒）→ 謎が残っていてもだれでも告発できる
-  await waitFor(() => P.p08.state.view.game.hunt.hints === 1, 'hint unlocks', 6000);
-  assert.ok(P.p08.state.view.game.hunt.puzzles[0].hints.length === 1, 'ヒント1つ');
-  await waitFor(() => P.p08.state.view.game.hunt.lastChance && P.p08.state.me.play.hunt.canAccuse === 'last', 'last chance', 6000);
-  r = await P.p08.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
-  assert.ok(r.ok && r.order === 4, '残りわずか：謎が残っていても告発できる');
-  const board = P.p08.state.view.game.hunt.board;
-  assert.strictEqual(board.find((b) => b.pid === 'p07').solved, 6);
-  assert.strictEqual(board.find((b) => b.pid === 'p07').accused, 1, '会場画面に告発した順');
-  assert.ok(!board.some((b) => b.pid === 'p05'), '子供は進み具合に出ない');
-  await waitFor(() => admin.state.admin.detail && admin.state.admin.detail.hunt && admin.state.admin.detail.hunt.p12, 'admin hunt detail');
-  assert.strictEqual(admin.state.admin.detail.hunt.p07.accused.correct, true, '運営画面：当たり');
-  assert.strictEqual(admin.state.admin.detail.hunt.p12.accused.correct, false, '運営画面：はずれ');
-  assert.strictEqual(admin.state.admin.detail.hunt.p01.wrong, 1, '運営画面：まちがえた回数');
-  r = await P.p01.call('player:accuse', { gameId: 'g_case', value: 'AI・ハヤト' });
-  assert.ok(r.ok && r.order === 5);
-  await waitFor(() => admin.state.admin.live.phase === 'closed', 'all accused → closes early');
+  assert.ok(r.ok && r.order === 2, '告発 2番目（「はやと」だけ）');
+  assert.strictEqual(admin.state.admin.live.phase, 'play', 'まだ締め切らない（東京一家が残っている）');
+  // ヒント（2秒）・残りわずか（開始 4秒）→ 謎が残っていても代表者が告発できる
+  await waitFor(() => P.p01.state.view.game.hunt.hints === 1, 'hint unlocks', 6000);
+  assert.ok(P.p01.state.view.game.hunt.puzzles[0].hints.length === 1, 'ヒント1つ');
+  await waitFor(() => P.p01.state.view.game.hunt.lastChance && P.p01.state.me.play.hunt.canAccuse === 'last', 'last chance', 6000);
+  r = await P.p05.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
+  assert.ok(!r.ok, '残りわずかでも代表者だけ');
+  const board = P.p01.state.view.game.hunt.board;
+  assert.strictEqual(board.length, 3, '会場画面はチームごと');
+  assert.strictEqual(board.find((b) => b.sid === 'tB').solved, 6);
+  assert.strictEqual(board.find((b) => b.sid === 'tB').accused, 1, '会場画面に告発した順');
+  assert.deepStrictEqual(board.find((b) => b.sid === 'tA').done, [hq[0].id], 'どの謎を解いたか');
+  assert.strictEqual(board.find((b) => b.sid === 'tA').members, 2, 'ログインしたメンバー数');
+  await waitFor(() => admin.state.admin.detail && admin.state.admin.detail.hunt && admin.state.admin.detail.hunt.tC && admin.state.admin.detail.hunt.tC.accused, 'admin hunt detail');
+  assert.strictEqual(admin.state.admin.detail.hunt.tB.accused.correct, true, '運営画面：当たり');
+  assert.strictEqual(admin.state.admin.detail.hunt.tB.accused.by, 'p08', '運営画面：入れた人');
+  assert.strictEqual(admin.state.admin.detail.hunt.tC.accused.correct, false, '運営画面：はずれ');
+  assert.strictEqual(admin.state.admin.detail.hunt.tA.wrong, 1, '運営画面：まちがえた回数');
+  assert.strictEqual(admin.state.admin.detail.hunt.tA.by[hq[0].id], 'p05', '運営画面：解いた人');
+  r = await P.p01.call('player:accuse', { gameId: 'g_case', value: 'ai hayato' });
+  assert.ok(r.ok && r.order === 3, '残りわずか：謎が残っていても代表者が告発できる');
+  await waitFor(() => admin.state.admin.live.phase === 'closed', 'all teams accused → closes early');
   assert.strictEqual(admin.state.admin.nextAction.id, 'result', '正解発表をとばして集計へ');
   await act('next'); // 集計
   await sleep(150);
@@ -486,23 +510,30 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.ok(!P.p07.state.me.play.result, 'no correct/incorrect on the phone before Vol.6');
   assert.strictEqual(P.p07.state.me.play.hunt.accused.order, 1);
   assert.ok(!P.p07.state.me.play.hunt.bonus, 'ボーナスは Vol.6 まで');
-  for (const pid of ['p07', 'p11', 'p12', 'p08', 'p01']) {
-    const solvedCoins = { p07: 60, p11: 60, p12: 60, p08: 20, p01: 0 }[pid];
-    assert.strictEqual(coins(pid) - hBefore[pid], solvedCoins, `${pid}：告発の COIN は Vol.6 まで入らない`);
+  const solvedCoins = { tA: 10, tB: 60, tC: 60 };
+  const tOf = (pid) => C.participants.find((p) => p.id === pid).teamId;
+  for (const pid of hPids) {
+    const want = C.participants.find((p) => p.id === pid).competing === false ? 0 : solvedCoins[tOf(pid)];
+    assert.strictEqual(coins(pid) - hBefore[pid], want, `${pid}：謎の COIN だけ（告発の COIN は Vol.6 まで入らない）`);
   }
   await act('next'); // Vol.6 へ
   assert.strictEqual(C.scenes[admin.state.admin.live.sceneIndex].id, 's16');
-  // 告発の当たり 40 ＋ 当たった人の中で早い順 50・40・30・20・10
-  await waitFor(() => coins('p07') - hBefore.p07 === 60 + 40 + 50, 'accusation coins after Vol.6 starts');
-  assert.strictEqual(coins('p11') - hBefore.p11, 60 + 40 + 40, 'ai hayato も当たり・2番目');
-  assert.strictEqual(coins('p12') - hBefore.p12, 60, '「はやと」だけははずれ（ボーナスなし）');
-  assert.strictEqual(coins('p08') - hBefore.p08, 20 + 40 + 30, '残りわずかで告発・当たった中で3番目');
-  assert.strictEqual(coins('p01') - hBefore.p01, 0 + 40 + 20, '当たった中で4番目');
-  assert.strictEqual(coins('p05') - hBefore.p05, 0, '子供は個人戦に出ない');
+  // 告発の当たり 40 ＋ 当たったチームの中で早い順 30・20・10（チーム全員に）
+  await waitFor(() => coins('p07') - hBefore.p07 === 60 + 40 + 30, 'accusation coins after Vol.6 starts');
+  const finalCoins = { tA: 10 + 40 + 20, tB: 60 + 40 + 30, tC: 60 };
+  for (const pid of hPids) {
+    const want = C.participants.find((p) => p.id === pid).competing === false ? 0 : finalCoins[tOf(pid)];
+    assert.strictEqual(coins(pid) - hBefore[pid], want, `${pid}：Vol.6 のあと`);
+  }
   await act('rescore', { gameId: 'g_case' });
-  assert.strictEqual(coins('p07') - hBefore.p07, 150, 'rescore stable');
-  assert.strictEqual(coins('p08') - hBefore.p08, 90, 'rescore stable');
-  console.log('✓ FINAL MISSION 謎解き捜査（地図・資料・6つの謎・その場で判定・8秒ストップ・全部解いたら告発・残りわずかでだれでも・1回だけ・全員告発で締切・答えと COIN は Vol.6 で・早い順ボーナス）');
+  for (const pid of hPids) {
+    const want = C.participants.find((p) => p.id === pid).competing === false ? 0 : finalCoins[tOf(pid)];
+    assert.strictEqual(coins(pid) - hBefore[pid], want, `${pid}：rescore stable`);
+  }
+  // 代表者の設定をもとに戻す（このあとのテストは「代表者なし」で確かめる）
+  await act('setLeader', { teamId: 'tA', pid: '' });
+  await act('setLeader', { teamId: 'tC', pid: '' });
+  console.log('✓ FINAL MISSION 謎解き捜査・チーム戦（地図・資料・6つの謎・チームで共有・まちがえた人だけ8秒ストップ・代表者が告発・残りわずか・1チーム1回・全チーム告発で締切・答えと COIN は Vol.6 で・チームの早い順ボーナス）');
 
   // ---------- 手動調整・取消・ミッション ----------
   const p11now = coins('p11');
