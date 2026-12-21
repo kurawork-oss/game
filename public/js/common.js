@@ -201,10 +201,32 @@
     alarm: () => { for (let i = 0; i < 6; i++) { tone(960, i * 0.36, 0.17, 'square', 0.12); tone(720, i * 0.36 + 0.18, 0.17, 'square', 0.12); } },
     evidence: () => { [660, 990, 1320].forEach((f, i) => tone(f, i * 0.08, 0.25, 'sine', 0.16)); },
     notice: () => { tone(1046, 0, 0.12, 'sine', 0.14); tone(1568, 0.12, 0.2, 'sine', 0.14); },
+    // 正解発表の前のドラムロール（約3.9秒・だんだん大きく）。終わると「正解発表」の音が鳴る
+    drumroll: () => {
+      const ctx = actx;
+      if (!ctx) return;
+      const n = 70;
+      for (let i = 0; i < n; i++) {
+        const t = i * 0.055;
+        const gain = 0.05 + 0.2 * (i / n);
+        tone(150 + (i % 2) * 18, t, 0.05, 'triangle', gain);
+        // スネアのざらっとした音（短いノイズ）
+        const len = Math.floor(ctx.sampleRate * 0.04);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * (1 - k / len);
+        const src = ctx.createBufferSource();
+        const g = ctx.createGain();
+        g.gain.value = gain * 0.5;
+        src.buffer = buf;
+        src.connect(g).connect(ctx.destination);
+        src.start(ctx.currentTime + t);
+      }
+    },
     drum: () => { for (let i = 0; i < 16; i++) tone(90 + (i % 2) * 20, i * 0.08, 0.07, 'triangle', 0.2); tone(523, 1.3, 0.6, 'square', 0.12); },
     pop: () => { tone(660 + Math.random() * 500, 0, 0.07, 'sine', 0.07); },
   };
-  Z.SFX_NAMES = { start: 'スタート', question: '出題', close: '締切', reveal: '正解発表', correct: '正解', wrong: '不正解', fanfare: 'ファンファーレ', timeup: 'タイムアップ', alarm: '警報', entry: '参戦', evidence: '証拠入手', notice: '通知', drum: 'ドラムロール' };
+  Z.SFX_NAMES = { start: 'スタート', question: '出題', close: '締切', reveal: '正解発表', correct: '正解', wrong: '不正解', fanfare: 'ファンファーレ', timeup: 'タイムアップ', alarm: '警報', entry: '参戦', evidence: '証拠入手', notice: '通知', drum: 'ドラムロール（短い）', drumroll: 'ドラムロール' };
   // 効果音の差し替え（運営画面で設定した音声ファイル。name → URL）
   Z.SFX_FILES = {};
   Z.playSfx = (name, file) => {

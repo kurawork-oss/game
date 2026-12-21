@@ -3,6 +3,7 @@ node_modules/
 media/*
 !media/README.md
 !media/vol[0-9].mp4
+!media/vol[0-9]_[0-9].mp4
 # 本番の BGM・背景動画・AIハヤトの画像・名簿の写真も同梱（起動すると自動で入る）
 !media/bgm_*.mp3
 !media/bg_*.mp4

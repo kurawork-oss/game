@@ -1,5 +1,5 @@
 {
- "note": "本番の名簿（チーム・名前・大人/子供・競技対象・チーム戦の代表者・写真）。写真は media/ にある",
+ "note": "本番の名簿（チーム・名前・大人/子供・競技対象・チーム戦の代表者・写真）。写真は media/ にある。子供の parent は「一緒に参戦する大人」の名前",
  "participants": [
   {
    "id": "p01",
@@ -39,7 +39,9 @@
    "teamId": "tA",
    "name": "あいと",
    "role": "child",
-   "competing": true
+   "competing": true,
+   "photo": "member-p05.webp",
+   "parent": "前田社長"
   },
   {
    "id": "p06",
@@ -78,7 +80,9 @@
    "teamId": "tB",
    "name": "しゅうと",
    "role": "child",
-   "competing": true
+   "competing": true,
+   "photo": "member-p10.webp",
+   "parent": "中倉"
   },
   {
    "id": "p11",
@@ -118,7 +122,9 @@
    "teamId": "tC",
    "name": "おうせい",
    "role": "child",
-   "competing": true
+   "competing": true,
+   "photo": "member-p15.webp",
+   "parent": "小田"
   },
   {
    "id": "p16",

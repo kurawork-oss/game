@@ -69,6 +69,26 @@
   // ---------------------------------------------------------
   // 全体描画
   // ---------------------------------------------------------
+  // ミッション中のスマホの背景動画（音なし・くり返し）。描き直しで止まらないように、画面の外側に1つだけ置く
+  function syncPhoneBg() {
+    const url = V.phoneBgVideo && V.phoneBgVideo.url ? V.phoneBgVideo.url : '';
+    let el = document.getElementById('phoneBgv');
+    if (!url) {
+      if (el) { el.pause(); el.remove(); const sh = document.getElementById('phoneBgvShade'); if (sh) sh.remove(); }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('video');
+      el.id = 'phoneBgv'; el.className = 'phone-bgv';
+      el.muted = true; el.loop = true; el.autoplay = true; el.playsInline = true;
+      el.setAttribute('muted', ''); el.setAttribute('playsinline', ''); el.setAttribute('preload', 'auto');
+      const sh = document.createElement('div'); sh.id = 'phoneBgvShade'; sh.className = 'phone-bgv-shade';
+      document.body.prepend(sh); document.body.prepend(el);
+    }
+    if (el.getAttribute('src') !== url) el.setAttribute('src', url);
+    if (el.paused) { const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); }
+  }
+
   function renderAll() {
     if (!V) return;
     // 盤面うめのプルダウンを選んでいる最中は描き直さない（選んでいる途中で閉じてしまうため）。選び終わったら描き直す
@@ -83,6 +103,7 @@
     }
     $('#login').classList.add('hidden');
     $('#app').classList.remove('hidden');
+    syncPhoneBg();
     renderTop();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     const html = (V.rehearsal ? '<div class="rh-strip">🎬 リハーサル中（本番ではありません）</div>' : '')
@@ -324,6 +345,12 @@
   }
 
   // ---- host（1問ずつ） ----
+  // 早押しボーナスを取ったチーム（人）の名前
+  function fastName(g) {
+    const sid = g.fast ? g.fast.sid : '';
+    if (g.scope === 'team') return ((V.teams || []).find((t) => t.id === sid) || {}).name || '';
+    return (P(sid) || {}).name || '';
+  }
   function hostView(g, play, head) {
     const q = g.question;
     if (!q) return waitCard('次の問題を待っています', '');
@@ -344,19 +371,24 @@
       return `<div class="card">${qhead}
         <div class="result-box"><div class="mark ${ok ? 'ok' : 'ng'}">${ok ? '◯' : '×'}</div><div class="big">${ok ? '正解！' : r.none ? '未回答' : '残念…'}</div>
         ${r.score ? `<div class="gain">+${r.score} COIN</div>` : ''}
+        ${r.fast ? `<div class="gain fast">⚡ いちばん早く正解！ +${r.fast} COIN</div>` : ''}
         ${mon ? `<div class="capture"><div class="pic">${Z.monsterSVG(mon)}</div><div class="big">${esc(mon.name)} を捕獲した！</div></div>` : ''}</div>
         ${optionsHTML(q, { answer: q.answer, chosen: play.answer ? play.answer.value : null, disabled: true })}
-        ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}</div>${docs}`;
+        ${q.explanation ? `<p class="${q.clue ? 'explain' : 'muted'}" style="line-height:1.6">${esc(q.explanation)}</p>` : ''}
+        ${g.fast && !r.fast ? `<p class="fast-line">⚡ いちばん早く正解：<b>${esc(fastName(g))}</b>（+${g.fast.bonus} COIN）</p>` : ''}
+        ${q.aside ? `<p class="aside">🤖 ${esc(q.aside)}</p>` : ''}</div>${docs}`;
     }
+    // ドラムロール中（正解発表の直前）：スマホでは答えを出さず、スクリーンに注目してもらう
+    const drum = g.drumroll ? '<div class="drum-ph"><span class="dr-i">🥁</span>正解は……<small>スクリーンに注目！</small></div>' : '';
     const answered = play.answer;
     if (q.type === 'text' && (answered || g.phase === 'closed')) {
       return `<div class="card">${qhead}<div class="locked" style="margin-top:12px">${answered ? `回答しました！<br><span class="gold" style="font-size:22px">${esc(answered.value)}</span>` : '締切！'}<br>
-        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div></div>`;
+        <span class="muted" style="font-weight:400">${g.secretAnswer ? '正解は、このあとの映像で発表' : '正解発表を待て…'}</span></div>${drum}</div>`;
     }
     if (answered || g.phase === 'closed') {
       const val = answered ? answered.value : null;
       return `<div class="card">${qhead}${optionsHTML(q, { chosen: val, disabled: true })}
-        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div></div>${docs}`;
+        <div class="locked" style="margin-top:12px">${answered ? (g.scope === 'team' ? `チームの答えを確定しました（${esc((P(answered.by) || {}).name || '運営')}）` : '回答しました！') : '締切！'}<br><span class="muted" style="font-weight:400">${g.autoAdvance ? '次の問題を待て…（答えはセットの最後に）' : '正解発表を待て…'}</span></div>${drum}</div>${docs}`;
     }
     if (g.scope === 'team' && play.watchOnly) {
       const d = play.draft;

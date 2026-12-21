@@ -21,7 +21,7 @@
   const S = Z.sched;
   // 差し替えできる効果音（会場画面で鳴る音）
   const SOUND_KEYS = [['start', 'スタート（ゲーム開始・記憶タイム開始）'], ['question', '出題'], ['close', '締切'], ['timeup', 'タイムアップ'],
-    ['reveal', '正解発表・答え合わせ'], ['fanfare', '結果発表'], ['tick', '残り5秒のカウント'], ['entry', '参加者の参戦'], ['evidence', '証拠入手'], ['notice', '通知・提出']];
+    ['drumroll', '正解発表の前のドラムロール'], ['reveal', '正解発表・答え合わせ'], ['fanfare', '結果発表'], ['tick', '残り5秒のカウント'], ['entry', '参加者の参戦'], ['evidence', '証拠入手'], ['notice', '通知・提出']];
   const soundTable = (base, cur, note) => `<table class="t"><tr><th style="width:38%">鳴るタイミング</th><th>音声ファイル（${note}）</th></tr>${SOUND_KEYS.map(([k, label]) => `<tr><td>${label}</td><td>${F('', `${base}.${k}`, 'media', { kind: 'audio', ph: (cur && cur[k]) || '内蔵の音' })}</td></tr>`).join('')}</table>`;
   const DIV_OPTS = [['', '（未設定）'], ['CR', 'CR'], ['Alliance', 'アライアンス'], ['HR', 'HR']];
   const divLabel = (d) => (DIV_OPTS.find((o) => o[0] === d) || [d, d])[1];
@@ -1003,6 +1003,8 @@
         ${g.scope === 'team' ? F('チーム戦の操作', p + '.teamDraft', 'select', { options: [['leader', '代表者のスマホだけ'], ['all', 'みんなで選べる・丸を付けられる（提出は代表者）']] }) : ''}
         ${g.mode === 'sheet' ? F('順位ボーナス（COIN・カンマ区切り）', p + '.rankBonus', 'text', { dtype: 'nums', help: '例：30,20,10 → 1位+30・2位+20・3位+10。順位＝見つけた数（正解数）が多い順、同じなら先に提出した順。空欄＝なし' }) : ''}
         ${g.mode === 'host' ? F('正解発表を見せる秒数', p + '.revealSec', 'number', { help: '自動進行で正解発表（解説）を見せる時間。空欄＝全体の設定（8秒）' }) : ''}
+        ${g.mode === 'host' ? F('正解発表の前のドラムロール（秒）', p + '.drumrollSec', 'number', { help: 'この秒数だけ「正解は…」を出してから答えを出す。0＝なし' }) : ''}
+        ${g.mode === 'host' ? F('早押しボーナス（COIN）', p + '.fastBonus', 'number', { help: '1問ごとに、いちばん早く正解したチーム（人）に足す COIN。0＝なし' }) : ''}
         ${(g.questions || []).some((q) => q.type === 'tap') ? F('間違い探しの判定の広さ', p + '.tapTolerance', 'number', { step: 0.1, help: '正解の円の何倍まで当たりにするか（1＝データどおり・既定 1.6）' }) + F('丸を付けたあとの待ち時間（秒）', p + '.tapCooldownSec', 'number', { step: 1, help: 'だれかが丸を1つ付けたら、チーム全員がこの秒数のあいだ次の丸を付けられない（あてずっぽう防止・0＝待ちなし・既定 15）。消すのはいつでもできる' }) : ''}
       </div>
       <h3>ルール説明（会場画面・スマホに表示）</h3><div class="grid g4">${F('ルール（1行に1項目）', p + '.rules', 'lines', { cls: 'span-all', rows: 4 })}
@@ -1012,6 +1014,7 @@
       <h3>演出（このゲームだけ）</h3><div class="grid g4">${F('背景画像', p + '.bgImage', 'media', { kind: 'image', ph: '（任意）', help: '空欄＝全体の背景（設定タブ）' })}
         ${F('会場画面の背景動画', p + '.bgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_toy.mp4', help: '音なしでくり返し流し、上にタイマーを重ねます' })}
         ${F('背景動画を流すとき', p + '.bgVideoWhen', 'select', { options: [['play', 'ゲーム中（説明・結果発表は除く）'], ['all', 'このゲームの間ずっと']] })}
+        ${F('スマホの背景動画', p + '.phoneBgVideo', 'media', { kind: 'video', ph: '（任意）例 bg_kart_phone.mp4', help: '説明〜回答中、参加者のスマホの背景に音なしで流します。全員が読み込むので、数MBの短い動画にしてください' })}
         ${F('背景動画の明るさ', p + '.bgVideoOpacity', 'number', { step: 0.05, help: '0.1〜1（既定 0.75）。文字が読みにくければ下げる' })}
         ${F('会場画面は指示とタイマーだけ', p + '.screenClockOnly', 'check', { help: '盤面・問題・答え合わせはスマホだけに出す（会場画面には映さない）' })}
         <div class="span-all muted" style="font-size:12px">ゲーム中のBGMは「タイムライン」でこのゲームのシーンに設定します。効果音は下の表で、このゲームの間だけ差し替えられます（空欄＝全体の設定 → 内蔵の音）。</div></div>
@@ -1138,6 +1141,7 @@
         <div class="span2 grid">${F('正解', p + '.answer', 'select', { num: true, options: q.options.map((o, i) => [i, `${Z.letter(i)}：${o.text}`]) })}
         ${F('問題画像（任意）', p + '.image', 'media', { kind: 'image' })}${F('解説（正解発表時に表示）', p + '.explanation', 'textarea', { rows: 2 })}</div>
         ${F('手がかり（会場画面とスマホに表示・任意）', p + '.clue', 'textarea', { cls: 'span2', rows: 4, help: 'FINAL MISSION のステージなど。改行もそのまま出ます' })}
+        ${F('正解発表のときの AIハヤト のひとこと（任意）', p + '.aside', 'text', { cls: 'span2', help: '会場画面とスマホの解説の下に出ます' })}
         ${(g.suspects || []).length ? F('正解発表で「シロ」にする容疑者', p + '.clears', 'ids', { cls: 'span2', options: (g.suspects || []).map((id) => [id, (C.characters.find((c) => c.id === id) || {}).name || id]) }) : ''}`;
     } else if (q.type === 'grid') {
       body += `<div class="span-all muted" style="font-size:13px">盤面うめ：この問題の「盤面（セット）」の名前の並びが正解です。スマホではマスをタップして、盤面の名前の一覧（あいうえお順）から選びます。「制限時間」がマスを埋める時間、「配点」は1マスあたりです。</div>`;
@@ -1246,7 +1250,9 @@
         <td><select data-bind="participants.${i}.teamId">${teamOpts.map(([v, l]) => `<option value="${esc(v)}" ${p.teamId === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
         <td><select data-bind="participants.${i}.role"><option value="adult" ${p.role !== 'child' ? 'selected' : ''}>大人</option><option value="child" ${p.role === 'child' ? 'selected' : ''}>子供</option></select></td>
         <td style="text-align:center"><input type="checkbox" data-bind="participants.${i}.competing" data-type="bool" ${p.competing !== false ? 'checked' : ''}></td>
-        <td><input data-bind="participants.${i}.title" value="${esc(p.title || '')}" placeholder="役職など" style="width:90px"></td>
+        <td>${p.role === 'child'
+          ? `<select data-bind="participants.${i}.parentId" title="この大人が参戦したときに、いっしょに会場画面に出ます" style="width:120px"><option value="">（ひとりで）</option>${C.participants.filter((x) => x.teamId === p.teamId && x.role !== 'child').map((x) => `<option value="${esc(x.id)}" ${p.parentId === x.id ? 'selected' : ''}>${esc(x.name)}と参戦</option>`).join('')}</select>`
+          : `<input data-bind="participants.${i}.title" value="${esc(p.title || '')}" placeholder="役職など" style="width:90px">`}</td>
         <td><input data-bind="participants.${i}.avatar" value="${esc(p.avatar || '')}" style="width:52px" placeholder="🦁"></td>
         <td><input data-bind="participants.${i}.photo" value="${esc(p.photo || '')}" list="dl-image" placeholder="写真（任意）" style="width:110px"></td>
         <td style="white-space:nowrap"><span class="dot ${on ? 'on' : ''}"></span> ${lg ? `${Z.clock(lg.firstAt)}${lg.avatar ? ' ' + esc(lg.avatar) : ''}` : '<span class="muted">未</span>'}</td>
@@ -1456,6 +1462,7 @@
     C.participants.forEach((p) => add(p.photo, `参加者「${p.name}」`));
     add(C.design.bgImage, '背景画像');
     C.games.forEach((g) => add(g.bgVideo, `${g.title} 背景動画`));
+    C.games.forEach((g) => add(g.phoneBgVideo, `${g.title} スマホの背景動画`));
     C.scenes.forEach((s) => add(s.bgVideo, `${s.title} 背景動画`));
     (C.sfx || []).forEach((x) => add(x.file, `効果音「${x.name}」`));
     return map;
@@ -1648,6 +1655,7 @@
     C.scenes.forEach((s) => { if (s.bgImage) required.push({ file: s.bgImage, where: s.title + '（背景）', kind: 'image' }); });
     C.games.forEach((g) => { if (g.bgImage) required.push({ file: g.bgImage, where: g.title + '（背景）', kind: 'image' }); });
     C.games.forEach((g) => { if (g.bgVideo) required.push({ file: g.bgVideo, where: g.title + '（背景動画）', kind: 'video' }); });
+    C.games.forEach((g) => { if (g.phoneBgVideo) required.push({ file: g.phoneBgVideo, where: g.title + '（スマホの背景動画）', kind: 'video' }); });
     C.scenes.forEach((s) => { if (s.bgVideo) required.push({ file: s.bgVideo, where: s.title + '（背景動画）', kind: 'video' }); });
     Object.entries(C.design.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: '効果音：' + soundLabel(k), kind: 'audio' }); });
     C.games.forEach((g) => Object.entries(g.sounds || {}).forEach(([k, f]) => { if (f) required.push({ file: f, where: `${g.title} 効果音：${soundLabel(k)}`, kind: 'audio' }); }));

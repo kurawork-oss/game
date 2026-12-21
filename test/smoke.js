@@ -17,6 +17,10 @@ fs.mkdirSync(path.join(TMP, 'media'), { recursive: true });
 for (const f of fs.readdirSync(path.join(__dirname, '..', 'media')).filter((x) => /^pk_.*\.webp$/.test(x))) {
   fs.copyFileSync(path.join(__dirname, '..', 'media', f), path.join(TMP, 'media', f));
 }
+// MISSION 02 の背景動画（中身はダミーでよい：あるかどうかだけ見る）
+for (const f of ['bg_kart.mp4', 'bg_kart_phone.mp4']) {
+  if (!fs.existsSync(path.join(TMP, 'media', f))) fs.writeFileSync(path.join(TMP, 'media', f), 'x');
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let server;
 
@@ -69,6 +73,23 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(admin.state.admin.live.autoPilot, false);
   const C = admin.state.content;
   const sceneIdx = (gid) => C.scenes.findIndex((s) => s.gameId === gid);
+  // 流れ：オープニング映像 → ログイン＆部隊紹介（QR つき）→ Vol.1.5（MISSION 01 の説明の映像）→ MISSION 01
+  {
+    const ids = C.scenes.map((s) => s.id);
+    const i2 = ids.indexOf('s02'), i3 = ids.indexOf('s03'), i35 = ids.indexOf('s03b');
+    assert.ok(i2 >= 0 && i3 === i2 + 1 && i35 === i3 + 1 && sceneIdx('g_toy') === i35 + 1, 'Vol.1 → ログイン＆部隊紹介 → Vol.1.5 → MISSION 01');
+    assert.strictEqual(C.scenes[i3].type, 'vs');
+    assert.strictEqual(C.scenes[i3].joinQr, true, '部隊紹介に QR');
+    assert.strictEqual(C.scenes[i35].video, 'vol1_5.mp4');
+    assert.strictEqual(C.scenes[i3].bgm, 'bgm_lobby.mp3', 'ログイン＆部隊紹介の曲');
+    // 子供は「一緒に参戦する大人」といっしょに出る
+    const nm = (n) => C.participants.find((p) => p.name === n);
+    if (nm('しゅうと')) {
+      assert.strictEqual(nm('しゅうと').parentId, nm('中倉').id);
+      assert.strictEqual(nm('あいと').parentId, nm('前田社長').id);
+      assert.strictEqual(nm('おうせい').parentId, nm('小田').id);
+    }
+  }
   const G = (id) => C.games.find((g) => g.id === id);
   const coins = (pid) => admin.state.admin.scores.individual.concat(admin.state.admin.scores.junior).find((r) => r.pid === pid)?.coins || 0;
 
@@ -161,7 +182,10 @@ const waitFor = async (fn, label, ms = 4000) => {
 
   // ---------- MISSION 02：ハテナボックス（rush ・ 全チーム共通の問題・予備除外） ----------
   await act('goto', { index: sceneIdx('g_kart') });
+  assert.deepStrictEqual(P.p01.state.view.phoneBgVideo, { url: '/media/bg_kart_phone.mp4' }, 'MISSION 02 はスマホにも背景動画');
   await act('next');
+  assert.ok(P.p01.state.view.bgVideo && P.p01.state.view.bgVideo.url === '/media/bg_kart.mp4', '会場の背景動画');
+  assert.deepStrictEqual(P.p01.state.view.phoneBgVideo, { url: '/media/bg_kart_phone.mp4' }, '回答中もスマホに背景動画');
   await sleep(3100);
   const kart = G('g_kart');
   assert.ok(kart.questions.every((q) => !q.division), 'MISSION 02 は事業部の区別なし');
@@ -336,6 +360,10 @@ const waitFor = async (fn, label, ms = 4000) => {
   console.log('✓ 記憶ゲーム（3セット・3×3 画像つき → 名前だけ → 盤面うめ・セットごとの秒数・置き直し・満点100）');
 
   // ---------- FINAL：CASE 1222（host / team / 4ステージ・手がかりカード・容疑者がシロになっていく）→ 犯人の特定 ----------
+  // ドラムロールは本番 4秒。このテストでは 1秒にして早く進める
+  assert.strictEqual(G('g_filex').drumrollSec, 4, '正解発表の前にドラムロール');
+  assert.strictEqual(G('g_filex').fastBonus, 5, '早押しボーナス +5');
+  await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_filex' ? { ...g, drumrollSec: 1 } : g)) });
   await act('goto', { index: sceneIdx('g_filex') });
   assert.strictEqual(admin.state.admin.live.evidenceUnlocked.length, 8, 'FINAL MISSION の始めに捜査資料8点がそろう');
   const fx = G('g_filex');
@@ -354,26 +382,35 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(vq.clue && vq.clue.length > 20, '手がかりカード');
     assert.ok(!('answer' in vq) && !vq.explanation, 'answer hidden before reveal');
     assert.deepStrictEqual(P.p01.state.view.game.cleared, i ? clearedAfter[i - 1] : [], 'まだシロになっていない');
-    assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 90, '各ステージ 90秒');
-    r = await P.p07.call('player:answer', { gameId: 'g_filex', qId: q.id, value: q.answer }); // tB：全問正解
-    assert.ok(r.ok, r.error);
-    r = await P.p01.call('player:answer', { gameId: 'g_filex', qId: q.id, value: i % 2 === 0 ? q.answer : (q.answer + 1) % q.options.length }); // tA：STAGE 1・3 だけ正解
-    assert.ok(r.ok, r.error);
+    assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 120, '各ステージ 2分');
+    // tB：全問正解／tA：STAGE 1・3 だけ正解。STAGE 3 だけ tA が先に答える（早押しボーナスは tB・tB・tA・tB）
+    const ansB = () => P.p07.call('player:answer', { gameId: 'g_filex', qId: q.id, value: q.answer });
+    const ansA = () => P.p01.call('player:answer', { gameId: 'g_filex', qId: q.id, value: i % 2 === 0 ? q.answer : (q.answer + 1) % q.options.length });
+    for (const f of i === 2 ? [ansA, ansB] : [ansB, ansA]) { r = await f(); assert.ok(r.ok, r.error); await sleep(20); }
     r = await P.p05.call('player:answer', { gameId: 'g_filex', qId: q.id, value: q.answer });
     assert.ok(!r.ok, 'チームで1回だけ');
     await act('next'); // close
-    await act('next'); // reveal
+    await act('next'); // reveal（まずドラムロール）
+    assert.ok(P.p01.state.view.game.drumroll, 'ドラムロール中');
+    assert.strictEqual(P.p01.state.view.game.phase, 'closed', 'ドラムロール中は締切のまま');
+    assert.ok(!('answer' in P.p01.state.view.game.question), 'ドラムロール中は答えを出さない');
+    assert.ok(!P.p01.state.me.play.result, 'ドラムロール中は結果を出さない');
     await waitFor(() => P.p01.state.view.game.question.answer === q.answer, 'final answer ' + (i + 1));
+    assert.ok(!P.p01.state.view.game.drumroll);
     assert.ok(P.p01.state.view.game.question.explanation, '解説が出る');
+    assert.strictEqual(P.p01.state.view.game.fast.sid, i === 2 ? 'tA' : 'tB', 'いちばん早く正解したチーム');
+    assert.strictEqual(P.p01.state.me.play.result.fast, i === 2 ? 5 : 0, '早押しボーナス（自分のチーム）');
+    assert.ok(P.p01.state.view.game.question.aside, 'AIハヤトのひとこと');
     assert.deepStrictEqual(P.p01.state.view.game.cleared, clearedAfter[i], 'シロになった容疑者');
   }
   assert.strictEqual(admin.state.admin.nextAction.id, 'result');
   await act('next'); // result
-  assert.strictEqual(coins('p07') - fxBefore.p07, 100, 'tB 全問正解 100');
-  assert.strictEqual(coins('p01') - fxBefore.p01, 50, 'tA STAGE 1（20）＋ STAGE 3（30）');
-  assert.strictEqual(coins('p05') - fxBefore.p05, 50, '子供もチーム点');
+  assert.strictEqual(coins('p07') - fxBefore.p07, 115, 'tB 全問正解 100 ＋ 早押し 3回 15');
+  assert.strictEqual(coins('p01') - fxBefore.p01, 55, 'tA STAGE 1（20）＋ STAGE 3（30）＋ 早押し 5');
+  assert.strictEqual(coins('p05') - fxBefore.p05, 55, '子供もチーム点');
+  assert.strictEqual(P.p07.state.me.play.summary.coins, 115, '結果の COIN に早押しボーナスも入る');
   assert.strictEqual(coins('p11') - fxBefore.p11, 0, 'tC 未回答 0');
-  console.log('✓ CASE 1222（4ステージ・手がかりカード・90秒・答えと解説・容疑者がシロに・20/20/30/30）');
+  console.log('✓ CASE 1222（4ステージ・手がかりカード・2分・ドラムロール・答えと解説・早押し+5・容疑者がシロに・20/20/30/30）');
 
   for (const pid of ['p08', 'p12']) {
     const s2 = client({ role: 'player' });

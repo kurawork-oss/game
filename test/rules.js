@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const { io } = require('socket.io-client');
-const { seedContent } = require('../lib/seed');
+const { seedContent, TOY_RULES, KART_RULES, GESTURE_RULES, MON_RULES, FINAL_RULES } = require('../lib/seed');
 
 const PORT = 4000 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
@@ -116,11 +116,28 @@ const waitFor = async (fn, label, ms = 4000) => {
   legacy.scenes.find((x) => x.gameId === 'g_monster').duration = 540;
   delete legacyGesture.bgVideo; delete legacyGesture.bgVideoWhen; delete legacyGesture.bgVideoOpacity;
   legacy.scenes.find((x) => x.id === 's02').duration = 180;
+  // 最終調整の前のデータ：部隊紹介は60秒・QR なし／Vol.1.5 なし／説明は長め（以前の場面の長さ）／
+  // MISSION 02 はスマホの背景動画なし／FINAL は1ステージ90秒・AIハヤトのひとことなし
+  legacy.scenes = legacy.scenes.filter((x) => x.id !== 's03b');
+  legacy.scenes.find((x) => x.id === 's03').bgm = '';
+  // 子供の写真なし・「一緒に参戦する大人」なし
+  for (const p of legacy.participants) if (p.role === 'child') { delete p.parentId; p.photo = ''; }
+  Object.assign(legacy.scenes.find((x) => x.id === 's03'), { title: '部隊紹介', duration: 60, navigator: '3つの部隊がそろいました。任務開始です！' });
+  delete legacy.scenes.find((x) => x.id === 's03').joinQr;
+  delete legacyKart.phoneBgVideo;
+  legacyKart.rules = ['個人戦・3分', '問題は全チーム共通（CR・アライアンス・HR の問題がランダムに出る）', 'まちがえると3秒ストップ', '正解1問 2 COIN'];
+  legacyKart.steps = [{ label: '説明', sec: 60, phases: ['intro'] }, { label: '回答', sec: 180, phases: ['play'] }, { label: '集計', sec: 60, phases: ['closed', 'reveal', 'result'] }];
+  legacy.scenes.find((x) => x.gameId === 'g_kart').duration = 300;
+  legacyGesture.rules = ['チーム戦・10問', '子供はスマホを使わない'];
+  legacy.scenes.find((x) => x.gameId === 'g_gesture').duration = 470;
+  legacyMon.rules = ['個人戦・3セット'];
+  for (const q of legacy.games.find((g) => g.id === 'g_filex').questions) { delete q.aside; q.time = 90; }
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
   fs.mkdirSync(path.join(TMP, 'media'), { recursive: true });
   fs.writeFileSync(path.join(TMP, 'media', 'vol6.mp4'), Buffer.alloc(2048));
+  fs.writeFileSync(path.join(TMP, 'media', 'member-p10.webp'), Buffer.alloc(64)); // しゅうとの写真（同梱）
 
   // ---------- 間違い探しの順位ボーナス（個数 → 提出の早い順・時間切れどうしは同じ順位・0個はなし） ----------
   {
@@ -175,7 +192,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     const toy = C().games.find((g) => g.id === 'g_toy');
     assert.strictEqual(toy.teamDraft, 'all', '間違い探しはチーム全員が丸を付けられる');
     assert.strictEqual(toy.tapTolerance, 1.6);
-    assert.ok(/みんなが丸を付けられ/.test(toy.rules[2]), toy.rules[2]);
+    assert.deepStrictEqual(toy.rules, TOY_RULES, 'ルールの文は短く（説明は映像で）');
     // HR（東京一家）
     // チームの紋章と黒金の色
     assert.ok(C().upgradesApplied.includes('2026-12-21-team-emblems'));
@@ -200,8 +217,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(hrKart.length, 70, 'HR の4択70問');
     assert.strictEqual(hrKart.filter((q) => !q.spare).length, 50, '本番50問・予備20問');
     assert.strictEqual(toy.tapCooldownSec, 15, '丸を付けたら15秒待ち');
-    assert.ok(toy.rules.includes('CR・アライアンス・HR は、それぞれ自分の事業部の絵'));
-    assert.strictEqual(toy.rules.indexOf('丸を1つ付けたら、チームの全員が15秒間は次の丸を付けられない（あてずっぽう防止）'), 3, '待ち時間のルールは「右の絵だけをタップ」の次');
+    assert.ok(toy.rules.some((x) => x.includes('15秒待ち')), '待ち時間のルール');
     // リハーサルの修正①：MISSION 02 は全チーム共通の問題（CR1・アライアンス1・HR1… の順に混ぜ、毎回シャッフル）
     const kartG = C().games.find((g) => g.id === 'g_kart');
     assert.ok(C().upgradesApplied.includes('2026-12-22-kart-shared'));
@@ -211,7 +227,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(kartQs.slice(150).every((q) => q.spare), '予備はうしろ');
     assert.strictEqual(kartG.shuffle, true);
     assert.strictEqual(kartG.screenClockOnly, true, '会場画面は指示とタイマー');
-    assert.ok(kartG.rules.includes('問題は全チーム共通（CR・アライアンス・HR の問題がランダムに出る）'), kartG.rules.join(' / '));
+    assert.deepStrictEqual(kartG.rules, KART_RULES, kartG.rules.join(' / '));
     assert.ok(!kartG.rules.some((r) => r.includes('自分の事業部の問題')));
     assert.strictEqual(C().teams.find((t) => t.name === '福岡BOYZ').division, 'Alliance', '空の事業部はチーム名から');
     assert.strictEqual(C().teams.find((t) => t.name === 'AAガールズ').division, 'CR');
@@ -219,8 +235,8 @@ const waitFor = async (fn, label, ms = 4000) => {
     const gest = C().games.find((g) => g.id === 'g_gesture');
     assert.ok(gest.questions.length === 10 && gest.questions.every((q) => !q.spare && q.points === 10 && q.time === 0), '10問・各10 COIN');
     assert.strictEqual(gest.questionTime, 30);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_gesture').duration, 470);
-    assert.ok(gest.rules.some((r) => r.includes('子供はスマホを使わない')));
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_gesture').duration, 455);
+    assert.deepStrictEqual(gest.rules, GESTURE_RULES);
     assert.strictEqual(C().meta.childrenPhones, false, '子供はスマホを使わない');
     // リハーサルの修正④：FINAL MISSION（CASE 1222・黒幕 AI HAYATO）
     assert.ok(C().upgradesApplied.includes('2026-12-22-final-hayato'));
@@ -240,7 +256,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(C().games.filter((g) => g.id === 'g_culprit').length, 1);
     assert.strictEqual(C().games.find((g) => g.id === 'g_culprit').secretAnswer, true);
     assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_filex').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 500);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 645, 'FINAL は1ステージ2分＋ドラムロール');
     assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
     assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
     assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
@@ -259,7 +275,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(toy.timeLimit, 240, '捜索4分');
     assert.deepStrictEqual(toy.rankBonus, [30, 20, 10]);
     assert.ok(toy.rules.some((x) => x.includes('捜索4分')), toy.rules.join(' / '));
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_toy').duration, 330);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_toy').duration, 305);
     const mon = C().games.find((g) => g.id === 'g_monster');
     assert.deepStrictEqual(mon.memory.sets.filter((st) => !st.spare).map((st) => st.id), ['w1', '12', '02']);
     assert.ok(!mon.questions.some((q) => q.id.startsWith('mem_old_')), '以前の問題は残らない');
@@ -268,11 +284,42 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(/^pk_.*\.webp$/.test(mon.memory.images['ポッポ']), '同梱のポケモン画像');
     assert.strictEqual(mon.title, 'ポケモン記憶チャレンジ');
     assert.strictEqual(mon.totalPoints, 0);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_monster').duration, 555);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_monster').duration, 530);
     assert.ok(['prize_staff', 'nakakura'].every((id) => C().characters.some((x) => x.id === id)), '新しい容疑者');
     assert.strictEqual(C().scenes.find((x) => x.id === 's02').duration, 90, 'Vol.1 は1分30秒');
     assert.strictEqual(gest.bgVideo, 'bg_gesture.mp4', 'MISSION 03 の背景動画');
     assert.strictEqual(gest.bgVideoWhen, 'play');
+    // 最終調整：オープニング → ログイン＆部隊紹介（QR）→ Vol.1.5 → MISSION 01／説明は短く／MISSION 02 はスマホにも背景動画／FINAL は2分＋ひとこと
+    assert.ok(C().upgradesApplied.includes('2026-12-22-final-polish'));
+    const ids = C().scenes.map((x) => x.id);
+    assert.deepStrictEqual(ids.slice(ids.indexOf('s02'), ids.indexOf('s02') + 3), ['s02', 's03', 's03b']);
+    assert.strictEqual(ids.indexOf('s03b') + 1, C().scenes.findIndex((x) => x.gameId === 'g_toy'), 'Vol.1.5 は MISSION 01 の直前');
+    assert.strictEqual(C().scenes.filter((x) => x.video === 'vol1_5.mp4').length, 1);
+    const vs = C().scenes.find((x) => x.id === 's03');
+    assert.strictEqual(vs.joinQr, true);
+    assert.strictEqual(vs.title, 'ログイン＆部隊紹介');
+    assert.strictEqual(vs.duration, 90);
+    assert.strictEqual(vs.bgm, 'bgm_lobby.mp3', 'ログイン＆部隊紹介はログイン待機の曲（空欄だと無音）');
+    // 子供は「一緒に参戦する大人」といっしょに出る（あいと＝前田社長・しゅうと＝中倉・おうせい＝小田）
+    assert.ok(C().upgradesApplied.includes('2026-12-22-kids-with-parent'));
+    const byName = (n) => C().participants.find((p) => p.name === n);
+    assert.strictEqual(byName('しゅうと').parentId, byName('中倉').id);
+    assert.strictEqual(byName('あいと').parentId, byName('前田社長').id);
+    assert.strictEqual(byName('おうせい').parentId, byName('小田').id);
+    assert.strictEqual(byName('しゅうと').photo, 'member-p10.webp', '同梱の写真');
+    assert.strictEqual(byName('あいと').photo, '', '写真のファイルがなければ入れない');
+    assert.strictEqual(kartG.phoneBgVideo, 'bg_kart_phone.mp4', 'スマホの背景動画');
+    assert.strictEqual(kartG.bgVideo, 'bg_kart.mp4');
+    assert.strictEqual(kartG.steps[0].sec, 30, '説明は短く');
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_kart').duration, 270);
+    assert.deepStrictEqual(mon.rules, MON_RULES);
+    assert.deepStrictEqual(fx.rules, FINAL_RULES);
+    assert.strictEqual(fx.questionTime, 120);
+    assert.ok(fx.questions.every((q) => q.time === 120 && q.aside), 'FINAL は1ステージ2分・AIハヤトのひとこと');
+    assert.strictEqual(fx.fastBonus, 5, '早押しボーナス');
+    assert.strictEqual(fx.drumrollSec, 4, 'ドラムロール');
+    assert.strictEqual(fx.revealSec, 20);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 645);
     console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし・東京一家は HR）');
   }
 

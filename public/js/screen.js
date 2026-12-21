@@ -220,7 +220,7 @@
     switch (s.type) {
       case 'lobby': return renderLobby();
       case 'story': return renderStory(s);
-      case 'vs': return renderVS();
+      case 'vs': return renderVS(s);
       case 'game': return V.game ? renderGame(V.game) : '<div class="center-col"><div class="sub-title">ゲームが未設定です</div></div>';
       case 'evidence': return renderEvidence(s);
       case 'ranking': return renderRanking(s);
@@ -237,6 +237,7 @@
     setHTML($('[data-slot=submits]'), submitsSlot());
     if ($('.track')) updateRace();
     setHTML($('[data-slot=leader]'), leaderSlot());
+    vsJoinUpdate();
   }
 
   // ---------------------------------------------------------
@@ -263,7 +264,7 @@
       <div class="lobby-teams">${V.teams.map((t) => `
         <div class="lobby-team panel" style="--team:${esc(t.color)}">
           <h3>${Z.emblem(t)}${esc(t.name)}<small>${esc(t.unit || '')}</small></h3>
-          ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined ? 'joined' : ''} ${p.phone === false ? 'nophone' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${p.phone === false ? (p.role === 'child' ? 'JUNIOR' : '') : esc(p.agentId || '')}</small></div>`).join('')}
+          ${V.participants.filter((p) => p.teamId === t.id).map((p) => `<div class="agent-chip ${p.joined || (p.phone === false && p.parentId && (P(p.parentId) || {}).joined) ? 'joined' : ''} ${p.phone === false ? 'nophone' : ''}">${Z.avatar(p)}${esc(p.name)}<small>${p.phone === false ? (p.role === 'child' ? 'JUNIOR' : '') : esc(p.agentId || '')}</small></div>`).join('')}
         </div>`).join('')}</div>`;
   }
 
@@ -292,8 +293,9 @@
   // ---------------------------------------------------------
   // VS
   // ---------------------------------------------------------
-  function renderVS() {
+  function renderVS(s) {
     const parts = [];
+    const join = !!(s && s.joinQr);
     V.teams.forEach((t, i) => {
       if (i) parts.push('<div class="vs-x">VS</div>');
       const members = V.participants.filter((p) => p.teamId === t.id && p.competing);
@@ -301,10 +303,27 @@
         ${Z.emblem(t, 'vs-emblem')}
         <div class="vs-unit">${esc(t.unit || '')}</div>
         <div class="vs-name">${esc(t.name)}</div>
-        <div class="vs-members">${members.map((p) => `<div class="vs-member">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
+        <div class="vs-members">${members.map((p) => `<div class="vs-member" data-pid="${esc(p.id)}">${Z.avatar(p)}<span>${esc(p.name)}</span></div>`).join('')}</div>
       </div>`);
     });
-    return `<div class="vs">${parts.join('')}</div>`;
+    // ログイン＆部隊紹介：まだの人のために QR を出し、ログインした人から明るくなる
+    const url = V.joinUrl || location.origin + '/play';
+    const qr = join ? `<div class="vs-join anim-up"><div class="lbl">ログインはこちら</div><img src="/api/qr.svg?text=${encodeURIComponent(url)}" alt="QR"><div class="cnt" data-slot="vsjoin"></div></div>` : '';
+    return `<div class="vs${join ? ' has-join' : ''}">${parts.join('')}</div>${qr}`;
+  }
+  function vsJoinUpdate() {
+    const on = V.scene && V.scene.type === 'vs' && V.scene.joinQr;
+    if (!on) return;
+    const comp = V.participants.filter((p) => p.phone !== false);
+    setHTML($('[data-slot=vsjoin]'), `LOGIN <b>${comp.filter((p) => p.joined).length}</b> / ${comp.length}`);
+    for (const el of document.querySelectorAll('.vs-member[data-pid]')) {
+      const p = P(el.dataset.pid);
+      // スマホを使わない子供は、いっしょに参戦する大人がログインしたら明るくなる
+      const par = p && p.phone === false && p.parentId ? P(p.parentId) : null;
+      const off = !!(p && (p.phone !== false ? !p.joined : par && !par.joined));
+      el.classList.toggle('off', off);
+      if (!off) el.classList.add('on');
+    }
   }
 
   // ---------------------------------------------------------
@@ -465,6 +484,11 @@
       footer = `<div class="correct-list"><span class="lbl">CORRECT</span>${correct.length ? correct.map((sid) => g.scope === 'team'
         ? `<span class="team-pill" style="--team:${esc(subjColor(g, sid))}">${esc(subjName(g, sid))}</span>`
         : `${Z.avatar(P(sid))}<span>${esc(subjName(g, sid))}</span>`).join('') : '<span class="muted">正解者なし</span>'}</div>`;
+      // 早押しボーナス：いちばん早く正解したチーム（人）
+      if (g.fast) {
+        footer += `<div class="fast-chip anim-up"><span class="bolt">⚡</span>いちばん早く正解<span class="team-pill" style="--team:${esc(subjColor(g, g.fast.sid))}">${esc(subjName(g, g.fast.sid))}</span>
+          ${g.fast.sec != null ? `<span class="sec">${g.fast.sec}秒</span>` : ''}<b>+${g.fast.bonus} COIN</b></div>`;
+      }
     }
     // FINAL MISSION：手がかり（clue）と容疑者ボードのある問題は、左に手がかりと選択肢・右に容疑者
     if (q.clue || (g.suspects || []).length) return renderCase(g, q, reveal, footer, stats);
@@ -476,7 +500,8 @@
       </div>
       ${reveal && q.explanation ? `<div class="explain">${esc(q.explanation)}</div>` : ''}
       <div class="q-foot">${footer}</div>
-      ${g.phase === 'closed' ? '<div class="stamp">締切</div>' : ''}
+      ${g.phase === 'closed' && !g.drumroll ? '<div class="stamp">締切</div>' : ''}
+      ${drumrollHTML(g)}
     </div>`;
   }
 
@@ -488,18 +513,30 @@
     return `<div class="case-side panel"><h3>SUSPECTS</h3><div class="case-sus">${sus.map((c) => `<div class="cs ${cleared.includes(c.id) ? 'clear' : ''}">${Z.character(c)}<div class="nm">${esc(c.name)}</div><small>${esc(c.role || '')}</small>${cleared.includes(c.id) ? '<span class="shiro">シロ</span>' : ''}</div>`).join('')}
       ${allClear ? '<div class="cs unknown"><div class="char-face">？</div><div class="nm">真犯人は…？</div><small>SYS-0318</small></div>' : ''}</div></div>`;
   }
+  // 正解発表のときの AIハヤト のひとこと（あとで読み返すと…）
+  function asideHTML(text) {
+    const h = C('hayato');
+    return `<div class="case-aside anim-up">${h ? Z.character(h) : ''}<div class="bubble"><b>${esc(h ? h.name : 'AIハヤト')}</b>${esc(text)}</div></div>`;
+  }
   function renderCase(g, q, reveal, footer, stats) {
-    return `<div class="case-wrap">
+    return `<div class="case-wrap${g.drumroll ? ' is-rolling' : ''}">
       <div class="case-main">
         <div class="q-head anim-up"><div class="q-num">Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span></div><div class="q-prompt">${esc(q.prompt)}</div></div>
         ${q.clue && !reveal ? `<div class="case-clue anim-up"><div class="clue-h">🔎 手がかり</div>${esc(q.clue)}</div>` : ''}
         ${optionsHTML(q, stats, reveal)}
         ${reveal && q.explanation ? `<div class="case-explain anim-up">${esc(q.explanation)}</div>` : ''}
+        ${reveal && q.aside ? asideHTML(q.aside) : ''}
         <div class="q-foot">${footer}</div>
       </div>
       ${suspectBoard(g)}
-      ${g.phase === 'closed' ? '<div class="stamp">締切</div>' : ''}
+      ${g.phase === 'closed' && !g.drumroll ? '<div class="stamp">締切</div>' : ''}
+      ${drumrollHTML(g)}
     </div>`;
+  }
+  // 正解発表の前のドラムロール：「正解は……」を出し、選択肢を順番に光らせる
+  function drumrollHTML(g) {
+    if (!g.drumroll) return '';
+    return `<div class="drumroll-ov" style="--dr:${Number(g.drumroll.sec) || 4}s"><div class="dr-box"><div class="dr-icon">🥁</div><div class="dr-txt">正解は……</div><div class="dr-bar"><i></i></div></div></div>`;
   }
 
   function progressSlot() {
@@ -864,16 +901,19 @@
     const t = V && V.scene ? V.scene.type : '';
     return t === 'lobby' || t === 'vs' || !t;
   }
+  // いっしょに参戦する子供（名簿の「一緒に参戦する大人」がこの人）
+  const kidsOf = (pid) => V.participants.filter((x) => x.parentId === pid && x.role === 'child');
   function miniEntry(pid) {
     const p = P(pid);
     if (!p) return;
     const t = T(p.teamId) || {};
+    const kids = kidsOf(pid);
     let box = $('#entryMini');
     if (!box) { box = document.createElement('div'); box.id = 'entryMini'; $('#stage').appendChild(box); }
     const el = document.createElement('div');
     el.className = 'entry-mini';
     el.style.setProperty('--team', t.color || '#c9a45c');
-    el.innerHTML = `${Z.avatar(p)}<span><b>${esc(p.name)}</b> 参戦</span>${t.logo ? Z.emblem(t) : ''}`;
+    el.innerHTML = `${Z.avatar(p)}${kids.map((k) => Z.avatar(k)).join('')}<span><b>${esc([p.name, ...kids.map((k) => k.name)].join(' ＆ '))}</b> 参戦</span>${t.logo ? Z.emblem(t) : ''}`;
     box.appendChild(el);
     setTimeout(() => el.classList.add('out'), 3200);
     setTimeout(() => el.remove(), 3800);
@@ -893,7 +933,11 @@
     // 待ち行列が長いときは短縮版（全体を 0.6 倍の速さで）
     const k = entryQueue.length > 3 ? 0.6 : 1;
     const name = String(p.name || '');
+    const kids = kidsOf(pid);
     const nameSize = Math.round(Math.min(190, (880 / Math.max(1, name.length)) * 1.05));
+    // 子供（いっしょに参戦）：大人の右下に並べ、名前は「＆ しゅうと」
+    const kidFigs = kids.map((k, i) => `<div class="ss-kid" style="--i:${i}">${k.photo ? `<img src="${esc(k.photo)}" alt="">` : `<div class="ss-noimg kid">${esc(Z.initial(k))}</div>`}</div>`).join('');
+    const kidNames = kids.length ? `<div class="ss-with"><span>＆ ${esc(kids.map((k) => k.name).join('・'))}</span></div>` : '';
     const fig = p.photo
       ? `<img src="${esc(p.photo)}" alt="">`
       : `<div class="ss-noimg">${p.avatar ? esc(p.avatar) : esc(Z.initial(p))}</div>`;
@@ -919,11 +963,11 @@
             <path d="M300 40 L640 0 L1100 26 L1500 6 L2000 34 L2300 0 L2340 560 L1900 536 L1400 566 L900 540 L520 556 L300 520 Z"/>
           </g>
         </svg>
-        <div class="ss-fig${p.photo ? '' : ' none'}">${fig}</div>
+        <div class="ss-fig${p.photo ? '' : ' none'}${kids.length ? ' with-kid' : ''}">${fig}</div>${kidFigs}
         <div class="ss-text">
           ${t.logo ? Z.emblem(t, 'ss-emblem') : ''}
           ${t.unit || t.name ? `<div class="ss-team">${esc([t.unit, t.name].filter(Boolean).join(' ／ '))}</div>` : ''}
-          <div class="ss-name" style="font-size:${nameSize}px"><span>${esc(name)}</span></div>
+          <div class="ss-name" style="font-size:${nameSize}px"><span>${esc(name)}</span></div>${kidNames}
           <div class="ss-join"><span>参戦!!</span></div>
         </div>
         <div class="ss-flash"></div>
