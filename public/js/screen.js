@@ -1030,15 +1030,34 @@
       if (['play', 'restart'].includes(vs.cmd) || (first && vs.state === 'playing')) {
         if (video.src !== abs) video.src = url;
         video.currentTime = 0;
-        if (first && vs.state === 'playing') {
-          const elapsed = (Z.now() - V.sceneStartedAt) / 1000;
-          video.addEventListener('loadedmetadata', () => { if (elapsed < video.duration - 1) video.currentTime = elapsed; }, { once: true });
-        }
+        const myCmd = vs.cmdId;
+        const start = () => { if (lastVideoCmd === myCmd) video.play().catch(() => {}); };
         setVideoVisible(true);
         // リハーサルの早送り中は動画も速く（ブラウザの上限 16 倍）
         video.playbackRate = V.rehearsal ? Math.min(16, Math.max(1, V.rehearsal.speed || 1)) : 1;
-        video.play().catch(() => {});
-        video._cmdId = vs.cmdId;
+        video._cmdId = myCmd;
+        if (first && vs.state === 'playing') {
+          // 会場画面を開き直したとき：流れている位置から
+          const elapsed = (Z.now() - V.sceneStartedAt) / 1000;
+          video.addEventListener('loadedmetadata', () => { if (elapsed < video.duration - 1) video.currentTime = elapsed; }, { once: true });
+          start();
+        } else if (video.readyState >= 4) {
+          start();
+        } else {
+          // 映像の頭が切れたり、カクついたりしないように、読み込みが済んでから最初から流す（長くても1.5秒待つ）
+          video.pause();
+          let done = false;
+          const go = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(tm);
+            video.removeEventListener('canplaythrough', go);
+            if (lastVideoCmd === myCmd && video.currentTime > 0.3) video.currentTime = 0;
+            start();
+          };
+          const tm = setTimeout(go, 1500);
+          video.addEventListener('canplaythrough', go);
+        }
       } else if (vs.cmd === 'pause') {
         video.pause();
       } else if (vs.cmd === 'resume') {
