@@ -437,13 +437,13 @@ const waitFor = async (fn, label, ms = 4000) => {
   assert.strictEqual(P.p05.state.me.play.hunt.canSubmit, false, '代表者でない人は告発できない');
   assert.strictEqual(P.p05.state.me.play.hunt.leaderName, '前田社長');
   // まちがえると その人だけ 8秒 ストップ（チームのほかの人は答えられる）
-  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '19' });
+  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '17' });
   assert.ok(r.ok && !r.correct && r.lockUntil > Date.now() + 6000, 'まちがい → 8秒ストップ');
   r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[1].id, value: 'サーバー室' });
   assert.ok(!r.ok, 'ストップ中は答えられない');
-  r = await P.p05.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
+  r = await P.p05.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '16' });
   assert.ok(r.ok && r.correct, 'チームのほかの人は止まらない ' + (r.error || ''));
-  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '20' });
+  r = await P.p01.call('player:hunt', { gameId: 'g_case', qId: hq[0].id, value: '16' });
   assert.ok(r.ok && r.already, 'チームのだれかが解いた謎は「もう解いた」');
   await waitFor(() => P.p01.state.me.play.hunt.solved[hq[0].id], 'solve shared with the team');
   assert.strictEqual(P.p01.state.me.play.hunt.solved[hq[0].id].byName, 'あいと', '解いた人の名前がチームに出る');
@@ -464,7 +464,7 @@ const waitFor = async (fn, label, ms = 4000) => {
       assert.ok(rr.ok && rr.correct && !rr.already, `${pid} 謎${i + 1} ${v} ${rr.error || ''}`);
     }
   };
-  await solve('p07', [[0, '20'], [1, 'サーバー室'], [2, 'SYS-0318']]);
+  await solve('p07', [[0, '16'], [1, 'サーバー室'], [2, 'SYS-0318']]);
   await solve('p08', [[3, '0人'], [4, 'ぼくのしわざ'], [5, 'けいひんほしい']]);
   await waitFor(() => coins('p09') - hBefore.p09 === 60, 'puzzle coins go to every team member right away');
   assert.strictEqual(coins('p07') - hBefore.p07, 60, 'チーム全員に');
@@ -481,7 +481,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   r = await P.p07.call('player:accuse', { gameId: 'g_case', value: 'AIハヤト' });
   assert.ok(!r.ok, '告発はチームで1回だけ');
   await waitFor(() => P.p07.state.me.play.hunt.accused && P.p07.state.me.play.hunt.accused.byName === '太田', 'teammate sees the accusation');
-  await solve('p11', [[0, '20点'], [1, 'サーバーしつ'], [2, '0318']]);
+  await solve('p11', [[0, '16点'], [1, 'サーバーしつ'], [2, '0318']]);
   await solve('p12', [[3, 'ゼロ'], [4, 'ぼくの仕業'], [5, 'keihinhoshii']]);
   assert.strictEqual(P.p12.state.me.play.hunt.canSubmit, true, '代表者が一度もログインしていない → チームの大人が告発できる');
   r = await P.p12.call('player:accuse', { gameId: 'g_case', value: 'はやと' });

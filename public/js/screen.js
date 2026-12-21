@@ -186,9 +186,22 @@
     syncBgVideo();
     syncRoll();
     confettiCheck();
+    renderJoinCorner();
     const miss = s && s.videoMissing && !preview ? `VIDEO ${s.video} 未配置` : '';
     setHTML($('#missingBadge'), esc(miss));
     $('#missingBadge').classList.toggle('hidden', !miss);
+  }
+
+  // 本番の途中でスマホがつながらなくなったとき（URL が変わった）の「ログインし直す人はこちら」QR（右の真ん中）
+  let joinCornerUrl = '';
+  function renderJoinCorner() {
+    const el = $('#joinCorner');
+    if (!el) return;
+    const url = V.joinQr && V.joinUrl ? V.joinUrl : '';
+    el.classList.toggle('hidden', !url);
+    if (url === joinCornerUrl) return;
+    joinCornerUrl = url;
+    setHTML(el, url ? `<div class="lbl">つながらない人は<br>読み直してね</div><img src="/api/qr.svg?text=${encodeURIComponent(url)}" alt="QR"><div class="sub">名前を選ぶだけ（COIN はそのまま）</div>` : '');
   }
 
   // ミッション中の背景動画（音なし・くり返し）。ストーリー動画を流している間は止める
