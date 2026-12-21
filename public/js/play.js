@@ -3,7 +3,6 @@
   'use strict';
   const { esc, $ } = Z;
   const LS_KEY = 'livant_token';
-  const LS_AV = 'livant_avatar_done';
   const urlToken = new URLSearchParams(location.search).get('t');
   if (urlToken) {
     localStorage.setItem(LS_KEY, urlToken);
@@ -26,7 +25,6 @@
   let lastStage = null;
   let lastPhaseKey = '';
 
-  const AVATARS = ['🦁', '🐺', '🦅', '🐯', '🐻', '🐼', '🦊', '🐨', '🐸', '🐵', '🐧', '🦉', '🐙', '🦈', '🐲', '🦄', '🐱', '🐶', '🐰', '🦖', '🤖', '👽', '🥷', '🕵️', '🦸', '🧙', '👑', '🌟', '🔥', '⚡'];
 
   socket.on('token_invalid', () => {
     localStorage.removeItem(LS_KEY);
@@ -39,7 +37,6 @@
   socket.on('logged_out', () => forgetMe());
   function forgetMe() {
     localStorage.removeItem(LS_KEY);
-    localStorage.removeItem(LS_AV);
     token = '';
     socket.auth.token = '';
     tokenInvalid = false;
@@ -105,11 +102,6 @@
         if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       }
     }
-    // ゲーム中はアバター選択を出さない（出ていたら閉じて問題を見せる）
-    const busy = V.game && ['memory', 'question', 'play'].includes(V.phase);
-    const ov = $('#overlay');
-    if (busy && ov.dataset.kind === 'avatar' && !ov.classList.contains('hidden')) closeOverlay();
-    else if (!busy && !localStorage.getItem(LS_AV) && !ME.me.avatar && ov.classList.contains('hidden')) openAvatar();
   }
 
   function renderTop() {
@@ -144,7 +136,7 @@
     switch (s.type) {
       case 'lobby':
         return `<div class="card center"><div class="code">REGISTRATION COMPLETE</div><div class="wait-anim">🛰️</div>
-          <div class="big">エージェント登録完了！</div><p class="muted">スクリーンを見て待機してください。<br>パスポートタブでアバターを変更できます。</p>
+          <div class="big">エージェント登録完了！</div><p class="muted">スクリーンを見て待機してください。</p>
           ${isLeader() ? '<p><span class="pill gold">あなたはチームの回答代表者です</span><br><span class="muted" style="font-size:12px">チーム戦はこのスマホで回答します。電池と通信に気をつけてください</span></p>' : ''}</div>${navigatorCard(C(s.characterId), s.navigator)}`;
       case 'story': {
         const lines = s.lines || [];
@@ -487,8 +479,7 @@
     return `<div class="passport"${t && t.logo ? ` style="--pp-emblem:url('${esc(t.logo)}')"` : ''}><div class="code" style="margin-bottom:10px">LIVANT AGENT PASSPORT</div>
         <div class="row">${Z.avatar(m)}<div><div class="nm">${esc(m.name)}</div>
           <div class="meta">ID ${esc(m.agentId || '')}<br>${t ? `UNIT ${esc(t.unit || '-')} ／ ${esc(t.name)}` : ''}${m.title ? `<br>${esc(m.title)}` : ''}<br>${m.role === 'child' ? 'JUNIOR AGENT' : 'AGENT'}</div></div></div>
-        <button class="btn secondary" style="margin-top:14px;padding:10px;font-size:14px" data-act="avatar">アバターを変更</button>
-        <button class="btn secondary" style="margin-top:8px;padding:8px;font-size:13px" data-act="logoutAsk">名前を選び直す（ログアウト）</button></div>
+        <button class="btn secondary" style="margin-top:14px;padding:8px;font-size:13px" data-act="logoutAsk">名前を選び直す（ログアウト）</button></div>
       <div class="card" style="margin-top:14px"><h3>MISSION STAMPS</h3><div class="stamps">${stamps}</div></div>
       ${partner ? `<div class="card"><h3>PARTNER</h3><div class="partner"><div class="pic">${Z.monsterSVG(partner)}</div><div><div class="big">${esc(partner.name)}</div><div class="muted">${esc(partner.type)}タイプ ・ 進化段階 ${ME.partner.stage + 1}/${ME.partner.chain.length}</div>${partner.ability ? `<div style="margin-top:6px;font-size:14px">${esc(partner.ability)}</div>` : ''}</div></div></div>` : ''}
       <div class="card"><h3>MONSTER DEX ${caps.length}/${mons.length}</h3><div class="dex-grid">${mons.map((x) => `<div class="dex-cell ${caps.includes(x.id) ? '' : 'no'}"><div class="pic">${Z.monsterSVG(x)}</div><span>${caps.includes(x.id) ? esc(x.name) : '？？？'}</span></div>`).join('')}</div></div>`;
@@ -574,13 +565,6 @@
   function closeOverlay() { const o = $('#overlay'); o.classList.add('hidden'); o.innerHTML = ''; o.dataset.kind = ''; }
   $('#overlay').addEventListener('click', (e) => { if (e.target.id === 'overlay') closeOverlay(); });
 
-  function openAvatar() {
-    const cur = ME.me.avatar;
-    openOverlay(`<h3 class="code">SELECT AVATAR</h3><p class="muted" style="font-size:14px">スクリーンやランキングに表示されるアバターを選んでね</p>
-      <div class="avatars">${AVATARS.map((a) => `<button class="${a === cur ? 'on' : ''}" data-act="setAvatar" data-a="${a}">${a}</button>`).join('')}</div>
-      <button class="btn secondary" style="margin-top:14px" data-act="closeAvatar">あとで</button>`, 'avatar');
-  }
-
   // ---------------------------------------------------------
   // 操作
   // ---------------------------------------------------------
@@ -634,15 +618,6 @@
           <button class="btn secondary" style="margin-top:14px" data-act="close">閉じる</button>`);
         return;
       }
-      case 'avatar': return openAvatar();
-      case 'setAvatar': {
-        const r = await Z.emit(socket, 'player:avatar', { avatar: el.dataset.a });
-        localStorage.setItem(LS_AV, '1');
-        closeOverlay();
-        if (!r.ok) Z.toast(r.error, 'error');
-        return;
-      }
-      case 'closeAvatar': localStorage.setItem(LS_AV, '1'); return closeOverlay();
       case 'pick': local.sel[el.dataset.q] = Number(el.dataset.i); lastKey = ''; return renderAll();
       case 'draft': {
         const q = findQ(el.dataset.q);
