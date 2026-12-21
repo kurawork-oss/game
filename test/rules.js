@@ -106,11 +106,43 @@ const waitFor = async (fn, label, ms = 4000) => {
   legacy.evidence.find((e) => e.id === 'E-03').image = 'my_photo.png';
   legacy.characters.find((x) => x.id === 'hayato').role = '案内AI（H-01）';
   legacy.missions.find((x) => x.id === 'mi2').title = '合言葉「FILE X は無事」を誰かに言わせろ';
+  // リハーサル2回目の前のデータ：間違い探しは捜索5分30秒・順位ボーナスなし／MISSION 04 は以前の3盤面／Vol.1 は 3分／MISSION 03 の背景動画なし
+  legacyToy.timeLimit = 330; delete legacyToy.rankBonus;
+  legacy.scenes.find((x) => x.gameId === 'g_toy').duration = 495;
+  const legacyMon = legacy.games.find((g) => g.id === 'g_monster');
+  Object.assign(legacyMon, { title: 'モンスター研究所', subtitle: '盤面を記憶して答えろ', totalPoints: 100 });
+  legacyMon.memory = { duration: 40, reviewTime: 20, onPhones: true, images: { ゲンガー: 'my_gengar.png' }, sets: ['01', '02', '03'].map((id) => ({ id, grid: [['A', 'B'], ['C', 'D']] })) };
+  legacyMon.questions = ['01', '02', '03'].map((st) => ({ id: 'mem_old_' + st, set: st, type: 'choice', prompt: '旧 ' + st, options: [{ text: 'A' }, { text: 'B' }], answer: 0, points: 10 }));
+  legacy.scenes.find((x) => x.gameId === 'g_monster').duration = 540;
+  delete legacyGesture.bgVideo; delete legacyGesture.bgVideoWhen; delete legacyGesture.bgVideoOpacity;
+  legacy.scenes.find((x) => x.id === 's02').duration = 180;
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
   // 最終ランキングの直前の場面（Vol.6）に動画がある。会場画面がないので「動画が終わった」は届かない
   fs.mkdirSync(path.join(TMP, 'media'), { recursive: true });
   fs.writeFileSync(path.join(TMP, 'media', 'vol6.mp4'), Buffer.alloc(2048));
+
+  // ---------- 間違い探しの順位ボーナス（個数 → 提出の早い順・時間切れどうしは同じ順位・0個はなし） ----------
+  {
+    const { Engine } = require('../lib/engine');
+    const content = seedContent();
+    const eng = new Engine({ content, live: { games: {}, ledger: [] }, save() {}, saveLive() {} });
+    const g = content.games.find((x) => x.id === 'g_toy');
+    const gs = eng.gstate('g_toy');
+    const qid = g.questions[0].id;
+    const ranks = () => eng.rankBonusRows(g).map((x) => [x.sid, x.rank, x.bonus]);
+    gs.results = { tA: { [qid]: { hits: [1, 2, 3] } }, tB: { [qid]: { hits: [1, 2, 3] } }, tC: { [qid]: { hits: [1, 2, 3, 4] } } };
+    gs.submitted = { tA: { at: 2000, auto: false }, tB: { at: 1000, auto: false }, tC: { at: 3000, auto: true } };
+    assert.deepStrictEqual(ranks(), [['tC', 1, 30], ['tB', 2, 20], ['tA', 3, 10]], '個数が多いほうが上（時間切れでも）→ 同じ個数なら先に提出したほう');
+    gs.results.tC = { [qid]: { hits: [1] } };
+    gs.submitted = { tA: { at: 2000, auto: true }, tB: { at: 2001, auto: true }, tC: { at: 1500, auto: false } };
+    assert.deepStrictEqual(ranks(), [['tA', 1, 30], ['tB', 1, 30], ['tC', 3, 10]], '時間切れどうしで同じ個数なら同じ順位');
+    gs.submitted.tB = { at: 9000, auto: false };
+    assert.deepStrictEqual(ranks(), [['tB', 1, 30], ['tA', 2, 20], ['tC', 3, 10]], '提出したほうが時間切れより上');
+    gs.results.tC = {};
+    assert.deepStrictEqual(ranks()[2], ['tC', 3, 0], '0個ならボーナスなし');
+    console.log('✓ 間違い探しの順位ボーナス（個数 → 提出の早い順・時間切れどうしは同じ順位・0個はなし）');
+  }
 
   await startServer();
   const admin = client({ role: 'admin', password: PW });
@@ -195,7 +227,10 @@ const waitFor = async (fn, label, ms = 4000) => {
     const fx = C().games.find((g) => g.id === 'g_filex');
     assert.strictEqual(fx.title, '消えた豪華景品と完全犯罪');
     assert.strictEqual(fx.questions.length, 4);
-    assert.deepStrictEqual(fx.suspects, []);
+    assert.strictEqual(fx.mode, 'host', '4つのステージを1問ずつ');
+    assert.deepStrictEqual(fx.suspects, ['kuroko_n', 'prize_staff', 'nakakura']);
+    assert.ok(fx.questions.every((q) => q.clue), '各ステージに手がかりカード');
+    assert.deepStrictEqual(fx.questions.map((q) => q.points), [20, 20, 30, 30]);
     assert.deepStrictEqual(C().evidence.map((e) => e.title), ['関係者台帳', '保管室', '棚と端末', '当日の記録', '管理規程', 'ミッション履歴', '監査ログ', '初動の音声記録']);
     assert.ok(!C().evidence.some((e) => /FILE X|H-01/.test(e.detail)), '以前の FILE X の話は残らない');
     assert.strictEqual(C().evidence.find((e) => e.id === 'E-03').image, 'my_photo.png', '運営が入れた画像はそのまま');
@@ -205,7 +240,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(C().games.filter((g) => g.id === 'g_culprit').length, 1);
     assert.strictEqual(C().games.find((g) => g.id === 'g_culprit').secretAnswer, true);
     assert.deepStrictEqual(C().scenes.find((x) => x.gameId === 'g_filex').unlockEvidence, ['E-01', 'E-02', 'E-03', 'E-04', 'E-05', 'E-06', 'E-07', 'E-08']);
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 565);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_filex').duration, 500);
     assert.deepStrictEqual(C().scenes.find((x) => x.id === 's02').unlockEvidence, [], 'Vol.1 では資料を出さない');
     assert.deepStrictEqual(['g_toy', 'g_kart', 'g_gesture', 'g_monster'].map((id) => C().games.find((g) => g.id === id).unlockEvidence.join()), ['E-03', 'E-02', 'E-08', 'E-04'], '任務ごとに資料1点');
     assert.strictEqual(C().characters.find((x) => x.id === 'hayato').role, '案内AI（SYS-0318）');
@@ -219,6 +254,25 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(!C().scenes.some((s) => s.title === '中間ストーリー' || s.video === 'mid_story.mp4'), '中間ストーリーはなくなる');
     assert.deepStrictEqual(C().scenes.find((s) => s.id === 's11').unlockEvidence, [], 'Vol.4 では資料を出さない（MISSION 04 の結果で 04 当日の記録）');
     assert.strictEqual(C().scenes.find((s) => s.id === 's10').bgm, 'none', 'MISSION 03 の曲は中間発表の前で止まる');
+    // リハーサル2回目の修正：間違い探し4分＋順位ボーナス／MISSION 04 は3セット／FINAL は4ステージ／Vol.1 は1分30秒／MISSION 03 の背景動画
+    assert.ok(C().upgradesApplied.includes('2026-12-22-rehearsal2'));
+    assert.strictEqual(toy.timeLimit, 240, '捜索4分');
+    assert.deepStrictEqual(toy.rankBonus, [30, 20, 10]);
+    assert.ok(toy.rules.some((x) => x.includes('捜索4分')), toy.rules.join(' / '));
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_toy').duration, 330);
+    const mon = C().games.find((g) => g.id === 'g_monster');
+    assert.deepStrictEqual(mon.memory.sets.filter((st) => !st.spare).map((st) => st.id), ['w1', '12', '02']);
+    assert.ok(!mon.questions.some((q) => q.id.startsWith('mem_old_')), '以前の問題は残らない');
+    assert.ok(mon.questions.some((q) => q.type === 'grid' && q.set === '02'), '盤面うめ');
+    assert.strictEqual(mon.memory.images['ゲンガー'], 'my_gengar.png', '運営が入れた画像はそのまま');
+    assert.ok(/^pk_.*\.webp$/.test(mon.memory.images['ポッポ']), '同梱のポケモン画像');
+    assert.strictEqual(mon.title, 'ポケモン記憶チャレンジ');
+    assert.strictEqual(mon.totalPoints, 0);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_monster').duration, 555);
+    assert.ok(['prize_staff', 'nakakura'].every((id) => C().characters.some((x) => x.id === id)), '新しい容疑者');
+    assert.strictEqual(C().scenes.find((x) => x.id === 's02').duration, 90, 'Vol.1 は1分30秒');
+    assert.strictEqual(gest.bgVideo, 'bg_gesture.mp4', 'MISSION 03 の背景動画');
+    assert.strictEqual(gest.bgVideoWhen, 'play');
     console.log('✓ 保存済みデータを本番ルールに更新（WANTEDはポイント・代表者のみ・子供はチームのみ・1位から公開・最終ランキングの前で停止・エンディングはエンドロール・中間ストーリーなし・東京一家は HR）');
   }
 
@@ -392,6 +446,10 @@ const waitFor = async (fn, label, ms = 4000) => {
     for (let i = 0; i < 10; i++) { r = await tap('p07', far[i][0], far[i][1], otherQ); assert.ok(r.ok, r.error); }
     r = await tap('p07', far[10][0], far[10][1], otherQ);
     assert.ok(!r.ok && /最大 10/.test(r.error), '11個目は付けられない');
+    // p07 のチームは丸を消して、自分の絵の違いを 3か所（東京一家と同じ個数）。提出は東京一家のあと
+    for (let i = 0; i < 10; i++) { r = await tap('p07', far[i][0], far[i][1], otherQ, true); assert.ok(r.ok && r.removed, '自分の丸を消す ' + i); }
+    const oSpots = toy.questions.find((x) => x.id === otherQ).spots;
+    for (let i = 0; i < 3; i++) { r = await tap('p07', oSpots[i].x, oSpots[i].y, otherQ); assert.ok(r.ok, r.error); }
     // 提出は代表者だけ
     r = await P.p02.call('player:submitSheet', { gameId: 'g_toy' });
     assert.ok(!r.ok && /代表/.test(r.error), '代表者以外は提出できない');
@@ -399,10 +457,16 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(r.ok, r.error);
     r = await tap('p02', s3.x, s3.y);
     assert.ok(!r.ok, '提出後は丸を変えられない');
-    const before = Object.fromEntries(tA.map((pid) => [pid, coins(pid)]));
-    await act('next'); // 締切（p07 のチームは自動提出）
+    await sleep(20);
+    r = await P.p07.call('player:submitSheet', { gameId: 'g_toy' });
+    assert.ok(r.ok, r.error);
+    const before = Object.fromEntries(tA.concat('p07').map((pid) => [pid, coins(pid)]));
+    await act('next'); // 締切
     await act('next'); // 答え
-    for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 30, `3か所正解 → チーム全員に +30：${pid}`);
+    for (const pid of tA) assert.strictEqual(coins(pid) - before[pid], 60, `3か所正解 +30 ＋ 1位ボーナス +30 → チーム全員：${pid}`);
+    assert.strictEqual(coins('p07') - before.p07, 50, '3か所正解 +30 ＋ 2位ボーナス +20（同じ個数で提出があと）');
+    await waitFor(() => P.p01.state.view.game.teamRank, 'team rank');
+    assert.deepStrictEqual(P.p01.state.view.game.teamRank.map((x) => [x.sid, x.rank, x.found, x.bonus]), [['tA', 1, 3, 30], ['tB', 2, 3, 20], ['tC', 3, 0, 0]], '同じ個数なら先に提出したチームが上');
     const res = P.p02.state.me.play.results[q.id];
     assert.ok(res && res.score === 30 && res.hits && res.hits.length === 3, '代表者以外のスマホにも結果：' + JSON.stringify(res));
     // 会場画面：事業部ごとの答え（正解の位置とチームの丸）

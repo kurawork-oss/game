@@ -269,3 +269,26 @@ details.doc summary::after { content: '＋'; margin-left: auto; color: var(--gol
 details.doc[open] summary::after { content: '－'; }
 details.doc summary .no { font-family: var(--mono); color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 0 6px; font-size: 13px; }
 details.doc .ev { margin: 0 8px 8px; }
+
+/* MISSION 04：3×3 の盤面は大きく */
+.board-grid.big { gap: 6px; margin: 8px 0; }
+.board-grid.big .bc { font-size: min(4.4vw, 24px); letter-spacing: 0; padding: 8px 2px; }
+.board-grid.big.has-img .bc { font-size: min(4vw, 22px); }
+.board-grid.big .bc img { max-width: 120px; height: min(22vw, 120px); }
+/* 盤面うめ：マスをタップするとプルダウン（透明の select をマス全体に重ねる） */
+.fill-head { font-family: var(--mono); font-size: 15px; margin: 8px 0 2px; }
+.fill-head b { font-size: 22px; color: var(--gold-hi); }
+.board-grid.fill .gc { position: relative; min-height: 54px; }
+.board-grid.fill .gc i { font-style: normal; color: var(--muted); font-weight: 700; font-size: 12px; }
+.board-grid.fill .gc:not(.on) { background: rgba(214,180,106,.05); border-style: dashed; display: flex; align-items: center; justify-content: center; }
+.board-grid.fill .gc.on { border-color: var(--gold); background: #1d170e; }
+.board-grid.fill .gc.dup { border-color: var(--danger); }
+.board-grid.fill .gc select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.board-grid.fill .gc small { display: block; width: 100%; font-size: min(2.2vw, 11px); color: var(--danger); overflow: hidden; }
+.board-grid.rv-board .gc.ok { border-color: var(--ok); background: rgba(108,194,138,.14); }
+.board-grid.rv-board .gc.ng { border-color: var(--danger); background: rgba(208,80,63,.12); }
+.board-grid.rv-board .gc.ng img { opacity: .55; }
+/* FINAL MISSION：手がかりカード */
+.clue { margin: 10px 0 4px; padding: 12px 12px; border-radius: 10px; background: linear-gradient(160deg, #f3ead6, #e2d3b0); color: #2a2215; font-size: 13.5px; line-height: 1.6; white-space: pre-line; }
+.clue .clue-h { font-weight: 900; color: #8a1d1d; margin-bottom: 4px; white-space: normal; }
+p.explain { color: var(--text); background: rgba(214,180,106,.1); border-left: 3px solid var(--gold); padding: 10px 12px; border-radius: 8px; }

@@ -493,3 +493,36 @@ span.vs-emblem { display: block; background: var(--team); }
 .credits .cr-team h5 .emblem { width: 90px; height: 90px; }
 .ss-emblem { position: absolute; left: 10px; top: -150px; width: 130px; height: 130px; border-radius: 50%; box-shadow: 0 0 0 3px rgba(0,0,0,.7), 0 0 0 5px rgba(214,180,106,.6), 0 10px 30px rgba(0,0,0,.7);
   animation: ssSlide calc(var(--k) * .4s) calc(var(--k) * .55s) cubic-bezier(.2,.9,.2,1) both; }
+
+/* FINAL MISSION：手がかり＋4択（左）と容疑者ボード（右） */
+.case-wrap { position: relative; height: 100%; display: grid; grid-template-columns: 1fr 400px; gap: 28px; }
+.case-main { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.case-main .q-prompt { font-size: 44px; }
+.case-clue { padding: 20px 28px; border-radius: 16px; background: linear-gradient(160deg, #f3ead6, #e2d3b0); color: #2a2215; font-size: 27px; line-height: 1.55; white-space: pre-line; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.case-clue .clue-h { font-weight: 900; color: #8a1d1d; font-size: 24px; letter-spacing: .1em; white-space: normal; }
+.case-main .options { flex: none; gap: 14px; }
+.case-main .opt { padding: 16px 22px; font-size: 30px; }
+.case-main .opt .l { width: 52px; height: 52px; font-size: 28px; }
+.case-explain { font-size: 34px; line-height: 1.55; color: var(--text); background: rgba(214,180,106,.12); border-left: 8px solid var(--gold); padding: 18px 26px; border-radius: 12px; }
+.case-side { padding: 22px; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.case-side h3 { margin: 0; font-family: var(--mono); letter-spacing: .3em; font-size: 22px; color: var(--gold); }
+.case-sus { display: flex; flex-direction: column; gap: 14px; }
+.cs { position: relative; display: grid; grid-template-columns: 96px 1fr; grid-template-rows: auto auto; column-gap: 16px; align-items: center; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--line); overflow: hidden; }
+.cs .char-face { grid-row: 1 / 3; width: 96px; height: 96px; font-size: 48px; }
+.cs .nm { font-size: 30px; font-weight: 900; align-self: end; }
+.cs small { font-size: 18px; color: var(--muted); align-self: start; font-family: var(--mono); }
+.cs.clear { opacity: .55; filter: grayscale(.7); }
+.cs .shiro { position: absolute; right: 14px; top: 50%; translate: 0 -50%; rotate: -14deg; font-size: 46px; font-weight: 900; color: #fff; border: 6px solid #fff; border-radius: 12px; padding: 0 16px; background: rgba(108,194,138,.55); animation: pop .5s both; letter-spacing: .1em; }
+.cs.unknown { border: 2px solid var(--danger); background: rgba(208,80,63,.14); animation: pulse 1.6s infinite; }
+.cs.unknown .char-face { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #000; color: var(--danger); font-weight: 900; border: 3px solid var(--danger); }
+.cs.unknown .nm { color: var(--danger); }
+.case-wrap .stamp { right: 460px; }
+/* MISSION 01：チーム順位（見つけた数 → 先に提出した順） */
+.team-rank { display: flex; gap: 14px; justify-content: center; }
+.tr-item { display: flex; align-items: center; gap: 12px; font-size: 28px; padding: 6px 20px 6px 10px; border-radius: 999px; background: rgba(214,180,106,.1); border: 2px solid var(--team); animation: pop .5s both; }
+.tr-item .rk { font-family: var(--mono); font-weight: 900; color: var(--gold-hi, var(--gold)); font-size: 32px; }
+.tr-item.r1 { box-shadow: 0 0 24px rgba(214,180,106,.55); }
+.tr-item .n { font-family: var(--mono); color: var(--muted); font-size: 22px; }
+.tr-item .pt { font-weight: 900; color: var(--gold); font-family: var(--mono); }
+.tr-item .emblem { width: 40px; height: 40px; }
+.tr-item > * { white-space: nowrap; flex: none; }

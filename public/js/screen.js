@@ -358,7 +358,9 @@
   function renderClockOnly(g) {
     const divs = (g.divisions || []).map((d) => (d === 'Alliance' ? 'アライアンス' : d)).join('・');
     const st = g.sets;
+    const isGrid = g.question && g.question.type === 'grid';
     const msg = g.phase === 'memory' ? 'スマホの盤面を覚えよう'
+      : g.phase === 'question' && isGrid ? 'スマホの盤面のマスを、覚えたポケモンでうめよう'
       : g.phase === 'question' ? `スマホで答えよう${st && st.qInSet ? `（${st.qInSet} / ${st.size} 問目）` : ''}`
       : g.phase === 'review' ? '答え合わせ ・ スマホで確かめよう'
       : g.phase === 'play' ? (g.mode === 'rush' ? 'スマホに出る問題に答えよう' : g.hasTap ? 'スマホで右の絵の違いをタップしよう' : 'スマホで答えよう')
@@ -366,7 +368,7 @@
       : g.mode === 'host' && !g.divisional ? 'もうすぐ次の問題' : '答え合わせ';
     const head = g.divisional ? `${divs} 同時進行 ・ 問題は各自のスマホに表示` : st ? '盤面と問題は、各自のスマホに表示' : '問題は各自のスマホに表示';
     return `<div class="clock-only">
-      <div class="co-div">${esc(head)}${st ? `<span class="co-set">SET ${st.index + 1} / ${st.count}</span>` : ''}</div>
+      <div class="co-div">${esc(head)}${st ? `<span class="co-set">SET ${st.index + 1} / ${st.count}${st.label ? ` ${esc(st.label)}` : ''}</span>` : ''}</div>
       <div class="co-clock" data-bigclock>--:--</div>
       <div class="co-msg">${esc(msg)}</div>
       ${g.scope === 'individual' ? '<div class="co-kid">お子さんは、おうちの人など誰かと一緒にやってね</div>' : ''}
@@ -390,7 +392,9 @@
         <div class="sol-pic"><div class="tap-img sol-img" style="--ar:${1 / aspect}"><img src="${esc(q.image2 || q.image)}" alt="">${spots}${marks}</div></div>
         <div class="sol-teams">${rows}</div></div>`;
     }).join('');
-    return `<div class="sol-wrap"><div class="code-label">ANSWER ・ 違いは全${(sols[0] && sols[0].spots || []).length}か所（1か所 ${sols[0] && sols[0].points || 10} COIN）</div><div class="sol-row">${pics}</div></div>`;
+    const tr = g.teamRank || [];
+    const rankStrip = tr.length ? `<div class="team-rank">${tr.map((r) => { const tm = T(r.sid) || {}; return `<div class="tr-item r${r.rank}" style="--team:${esc(tm.color || '#fff')}"><span class="rk">${r.rank}位</span>${tm.logo ? Z.emblem(tm) : ''}<b>${esc(tm.name || '')}</b><span class="n">${r.found}か所 ・ ${r.auto ? '時間切れ' : r.sec != null ? `${Math.floor(r.sec / 60)}:${String(r.sec % 60).padStart(2, '0')}` : '提出'}</span>${r.bonus ? `<span class="pt">ボーナス +${r.bonus}</span>` : ''}</div>`; }).join('')}</div>` : '';
+    return `<div class="sol-wrap"><div class="code-label">ANSWER ・ 違いは全${(sols[0] && sols[0].spots || []).length}か所（1か所 ${sols[0] && sols[0].points || 10} COIN）${tr.length ? ' ・ チーム順位' : ''}</div>${rankStrip}<div class="sol-row">${pics}</div></div>`;
   }
 
   // 記憶ゲームの盤面（5行×6列・名前のみ・折り返し禁止）
@@ -462,6 +466,8 @@
         ? `<span class="team-pill" style="--team:${esc(subjColor(g, sid))}">${esc(subjName(g, sid))}</span>`
         : `${Z.avatar(P(sid))}<span>${esc(subjName(g, sid))}</span>`).join('') : '<span class="muted">正解者なし</span>'}</div>`;
     }
+    // FINAL MISSION：手がかり（clue）と容疑者ボードのある問題は、左に手がかりと選択肢・右に容疑者
+    if (q.clue || (g.suspects || []).length) return renderCase(g, q, reveal, footer, stats);
     return `<div class="q-wrap">
       <div class="q-head anim-up"><div class="q-num">${g.sets && g.sets.qInSet ? `<small class="muted">SET ${g.sets.index + 1}/${g.sets.count}</small> Q${g.sets.qInSet}<span class="muted">/${g.sets.size}</span>` : `Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span>`}</div><div class="q-prompt">${esc(q.prompt)}</div></div>
       ${q.hasKidCard && !reveal ? '<div><span class="kid-banner">👀 演者のジェスチャーをよく見て！</span></div>' : ''}
@@ -470,6 +476,28 @@
       </div>
       ${reveal && q.explanation ? `<div class="explain">${esc(q.explanation)}</div>` : ''}
       <div class="q-foot">${footer}</div>
+      ${g.phase === 'closed' ? '<div class="stamp">締切</div>' : ''}
+    </div>`;
+  }
+
+  function suspectBoard(g) {
+    const sus = (g.suspects || []).map(C).filter(Boolean);
+    if (!sus.length) return '';
+    const cleared = g.cleared || [];
+    const allClear = sus.every((c) => cleared.includes(c.id));
+    return `<div class="case-side panel"><h3>SUSPECTS</h3><div class="case-sus">${sus.map((c) => `<div class="cs ${cleared.includes(c.id) ? 'clear' : ''}">${Z.character(c)}<div class="nm">${esc(c.name)}</div><small>${esc(c.role || '')}</small>${cleared.includes(c.id) ? '<span class="shiro">シロ</span>' : ''}</div>`).join('')}
+      ${allClear ? '<div class="cs unknown"><div class="char-face">？</div><div class="nm">真犯人は…？</div><small>SYS-0318</small></div>' : ''}</div></div>`;
+  }
+  function renderCase(g, q, reveal, footer, stats) {
+    return `<div class="case-wrap">
+      <div class="case-main">
+        <div class="q-head anim-up"><div class="q-num">Q${g.qIndex + 1}<span class="muted">/${g.questionCount}</span></div><div class="q-prompt">${esc(q.prompt)}</div></div>
+        ${q.clue && !reveal ? `<div class="case-clue anim-up"><div class="clue-h">🔎 手がかり</div>${esc(q.clue)}</div>` : ''}
+        ${optionsHTML(q, stats, reveal)}
+        ${reveal && q.explanation ? `<div class="case-explain anim-up">${esc(q.explanation)}</div>` : ''}
+        <div class="q-foot">${footer}</div>
+      </div>
+      ${suspectBoard(g)}
       ${g.phase === 'closed' ? '<div class="stamp">締切</div>' : ''}
     </div>`;
   }
@@ -606,7 +634,7 @@
     const isTap = g.mode === 'sheet' && (g.hasTap || (g.questions || []).some((q) => q.type === 'tap'));
     const list = rows.slice(0, 10).map((r, i) => {
       const name = subjName(g, r.subject);
-      const sub = g.mode === 'rush' ? `正解 ${r.correct}` : g.totalPoints ? `正解 ${r.correct}/${g.questionCount}` : isTap ? `発見 ${r.partial}` : `正解 ${r.correct}/${g.questionCount}`;
+      const sub = (g.mode === 'rush' ? `正解 ${r.correct}` : g.sets ? `正解 ${r.partial}` : g.totalPoints ? `正解 ${r.correct}/${g.questionCount}` : isTap ? `発見 ${r.partial}` : `正解 ${r.correct}/${g.questionCount}`) + (r.bonus ? ` ・ 順位ボーナス +${r.bonus}` : '');
       return `<div class="res-row panel ${r.rank === 1 ? 'top1' : ''}" style="--team:${esc(subjColor(g, r.subject))};animation-delay:${(rows.length - i) * 0.12}s">
         <span class="rk">${r.rank}</span>${g.scope === 'team' ? '' : Z.avatar(P(r.subject))}<span>${esc(name)} <span class="sub">${esc(sub)}</span></span><span class="sc">+${r.coins} COIN</span></div>`;
     }).join('') || '<div class="muted" style="font-size:30px">回答がありませんでした</div>';

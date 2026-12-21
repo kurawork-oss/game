@@ -12,6 +12,11 @@ const PORT = 3900 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-test-'));
 const PW = 'testpw';
+// MISSION 04 の画像（同梱の pk_*.webp）をテスト用の media にコピーする
+fs.mkdirSync(path.join(TMP, 'media'), { recursive: true });
+for (const f of fs.readdirSync(path.join(__dirname, '..', 'media')).filter((x) => /^pk_.*\.webp$/.test(x))) {
+  fs.copyFileSync(path.join(__dirname, '..', 'media', f), path.join(TMP, 'media', f));
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let server;
 
@@ -136,14 +141,21 @@ const waitFor = async (fn, label, ms = 4000) => {
   await waitFor(() => P.p07.state.me.play.questions[0].spots, 'targets after reveal');
   await act('next'); // result
   await waitFor(() => admin.state.admin.live.phase === 'result', 'toy result');
-  // AAガールズ（競技対象5人）各50、福岡（4人）各10
-  assert.strictEqual(coins('p11'), 50);
-  assert.strictEqual(coins('p07'), 10);
+  // AAガールズ（5か所・先に提出）各50＋1位ボーナス30、福岡（1か所・自動提出）各10＋2位ボーナス20、東京（0か所）ボーナスなし
+  assert.deepStrictEqual(G('g_toy').rankBonus, [30, 20, 10]);
+  assert.strictEqual(G('g_toy').timeLimit, 240, '捜索4分');
+  assert.strictEqual(coins('p11'), 80);
+  assert.strictEqual(coins('p07'), 30);
+  assert.strictEqual(coins('p01'), 0);
+  const tr = P.p01.state.view.game.teamRank;
+  assert.deepStrictEqual(tr.map((x) => [x.sid, x.rank, x.found, x.bonus]), [['tC', 1, 5, 30], ['tB', 2, 1, 20], ['tA', 3, 0, 0]]);
+  assert.strictEqual(P.p11.state.me.play.summary.bonus, 30);
+  assert.strictEqual(P.p11.state.me.play.summary.coins, 80);
   assert.strictEqual(P.p01.state.view.game.ref, 'V-17');
   assert.ok(admin.state.admin.live.evidenceUnlocked.includes('E-03'), 'MISSION 01 で捜査資料 03');
   const toyAgain = admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_toy' && !e.undone).length;
   await act('rescore', { gameId: 'g_toy' });
-  assert.strictEqual(coins('p11'), 50, 'rescore keeps totals');
+  assert.strictEqual(coins('p11'), 80, 'rescore keeps totals');
   assert.strictEqual(admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_toy' && !e.undone).length, toyAgain);
   console.log('✓ 間違い探し（事業部別の絵・他事業部は回答不可・タップ判定・自動提出・再採点で二重加算なし）');
 
@@ -220,21 +232,28 @@ const waitFor = async (fn, label, ms = 4000) => {
   await act('do', { id: 'result' });
   console.log('✓ 秘密兵器（10択・10問・演者カード限定表示・代表正解10COIN・代理回答）');
 
-  // ---------- MISSION 04：記憶ゲーム（3セット自動進行・100点換算） ----------
+  // ---------- MISSION 04：3セット（ウォーミングアップ 3×3 画像つき → 名前だけ 5×6 → 盤面うめ 5×6 画像つき） ----------
   await act('goto', { index: sceneIdx('g_monster') });
   const mon = G('g_monster');
   const liveSets = mon.memory.sets.filter((st) => !st.spare);
-  assert.deepStrictEqual(liveSets.map((st) => st.id), ['01', '02', '03']);
+  assert.deepStrictEqual(liveSets.map((st) => st.id), ['w1', '12', '02']);
+  assert.deepStrictEqual(liveSets.map((st) => [st.grid.length, st.grid[0].length]), [[3, 3], [5, 6], [5, 6]]);
+  assert.strictEqual(mon.totalPoints, 0);
   const p01mon = coins('p01');
   const p07mon = coins('p07');
-  // セットごとに p01 / p07 が正解する問題数
-  const plan = [{ p01: 10, p07: 5 }, { p01: 10, p07: 0 }, { p01: 0, p07: 0 }];
+  // SET 1・2：p01 / p07 が正解する問題数
+  const plan = [{ p01: 5, p07: 3, n: 5, pts: 2, sec: 20 }, { p01: 10, p07: 0, n: 10, pts: 3, sec: 40 }, { sec: 60 }];
   for (let si = 0; si < 3; si++) {
     if (si === 0) assert.strictEqual(admin.state.admin.nextAction.id, 'memory');
     await act('next'); // 記憶タイム
     assert.strictEqual(admin.state.admin.live.phase, 'memory');
     const vg = P.p01.state.view.game;
     assert.deepStrictEqual(vg.memory.grid, liveSets[si].grid, 'board of the current set');
+    assert.strictEqual(vg.memory.duration, plan[si].sec, 'memory seconds per set');
+    assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), plan[si].sec, 'memory timer per set');
+    // 画像：SET 1・3 は画像つき、SET 2 は名前だけ
+    if (si === 1) assert.ok(!vg.images, 'SET 2 は名前だけ（画像なし）');
+    else assert.ok(vg.images && /pk_.*\.webp$/.test(vg.images[liveSets[si].grid[0][0]]), 'images for SET ' + (si + 1));
     const viewTxt = JSON.stringify(P.p01.state.view);
     for (const other of mon.memory.sets.filter((st) => st.id !== liveSets[si].id)) {
       assert.ok(!viewTxt.includes(JSON.stringify(other.grid[0])), 'other boards are never sent');
@@ -242,56 +261,119 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(!viewTxt.includes(mon.questions.find((q) => q.set === liveSets[si].id).prompt), 'questions not sent during memory');
     await act('next'); // 盤面を消して Q1
     const qs = mon.questions.filter((q) => q.set === liveSets[si].id);
-    assert.strictEqual(qs.length, 10);
-    for (let k = 0; k < 10; k++) {
-      await waitFor(() => admin.state.admin.live.phase === 'question' && P.p01.state.view.game.question && P.p01.state.view.game.question.id === qs[k].id, `mem s${si} q${k}`);
-      assert.strictEqual(P.p01.state.view.game.sets.qInSet, k + 1);
-      const ans = (pid, ok) => P[pid].call('player:answer', { gameId: 'g_monster', qId: qs[k].id, value: ok ? qs[k].answer : (qs[k].answer + 1) % qs[k].options.length });
-      r = await ans('p01', k < plan[si].p01);
+    if (si < 2) {
+      assert.strictEqual(qs.length, plan[si].n);
+      for (let k = 0; k < qs.length; k++) {
+        await waitFor(() => admin.state.admin.live.phase === 'question' && P.p01.state.view.game.question && P.p01.state.view.game.question.id === qs[k].id, `mem s${si} q${k}`);
+        assert.strictEqual(P.p01.state.view.game.sets.qInSet, k + 1);
+        assert.strictEqual(qs[k].points, plan[si].pts);
+        const ans = (pid, ok) => P[pid].call('player:answer', { gameId: 'g_monster', qId: qs[k].id, value: ok ? qs[k].answer : (qs[k].answer + 1) % qs[k].options.length });
+        r = await ans('p01', k < plan[si].p01);
+        assert.ok(r.ok, r.error);
+        r = await ans('p07', k < plan[si].p07);
+        assert.ok(r.ok, r.error);
+        await act('next'); // 次の問題（最後のあとは答え合わせ）
+      }
+    } else {
+      // 盤面うめ：1問・マスごとにプルダウンで名前を選ぶ。締切までは何度でも置き直せる
+      assert.strictEqual(qs.length, 1);
+      const gq = qs[0];
+      assert.strictEqual(gq.type, 'grid');
+      await waitFor(() => admin.state.admin.live.phase === 'question' && P.p01.state.view.game.question && P.p01.state.view.game.question.id === gq.id, 'grid question');
+      const pq = P.p01.state.view.game.question;
+      assert.strictEqual(pq.cells, 30);
+      assert.strictEqual(pq.cols, 6);
+      assert.strictEqual(pq.names.length, 30, 'names for the dropdown');
+      assert.ok(!('answer' in pq), 'answer hidden while filling');
+      assert.ok(P.p01.state.view.game.images && Object.keys(P.p01.state.view.game.images).length >= 30, 'images for the fill board');
+      assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 150, '2分30秒');
+      const board = liveSets[2].grid.flat();
+      // p01：25マス正解・5マス空き（不正な名前は空き扱い）
+      const v01 = board.map((n, i) => (i < 25 ? n : i === 25 ? 'ピカチュウ' : ''));
+      r = await P.p01.call('player:answer', { gameId: 'g_monster', qId: gq.id, value: v01 });
       assert.ok(r.ok, r.error);
-      r = await ans('p07', k < plan[si].p07);
+      // p07：最初は全部ずらして置き、そのあと10マスだけ直す（上書きできる）
+      const shifted = board.map((n, i) => board[(i + 1) % 30]);
+      r = await P.p07.call('player:answer', { gameId: 'g_monster', qId: gq.id, value: shifted });
       assert.ok(r.ok, r.error);
-      await act('next'); // 次の問題（10問目のあとは答え合わせ）
+      const fixed = shifted.map((n, i) => (i < 10 ? board[i] : n));
+      r = await P.p07.call('player:answer', { gameId: 'g_monster', qId: gq.id, value: fixed });
+      assert.ok(r.ok, '置き直しOK ' + r.error);
+      assert.deepStrictEqual(admin.state.admin.detail.answers[gq.id].p01.value[25], '', 'unknown name is cleaned');
+      assert.strictEqual(admin.state.admin.nextAction.id, 'advance');
+      await act('next'); // 締切 → 答え合わせ
+      r = await P.p01.call('player:answer', { gameId: 'g_monster', qId: gq.id, value: board });
+      assert.ok(!r.ok, 'no changes after the deadline');
     }
     await waitFor(() => admin.state.admin.live.phase === 'review', 'review s' + si);
     await waitFor(() => P.p01.state.me.play.review, 'my review');
-    assert.strictEqual(P.p01.state.me.play.review.filter((x) => x.correct).length, plan[si].p01);
-    assert.strictEqual(P.p01.state.view.game.review.length, 10);
-    assert.strictEqual(P.p01.state.view.game.review[0].answer, qs[0].answer, 'answers shown in review');
+    if (si < 2) {
+      assert.strictEqual(P.p01.state.me.play.review.filter((x) => x.correct).length, plan[si].p01);
+      assert.strictEqual(P.p01.state.view.game.review.length, plan[si].n);
+      assert.strictEqual(P.p01.state.view.game.review[0].answer, qs[0].answer, 'answers shown in review');
+      assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), si === 0 ? 15 : 20, 'review seconds per set');
+    } else {
+      const rv = P.p01.state.me.play.review[0];
+      assert.strictEqual(rv.hits.length, 25);
+      assert.strictEqual(rv.score, 50);
+      assert.deepStrictEqual(P.p01.state.view.game.review[0].answer, liveSets[2].grid.flat(), 'board answer in review');
+      assert.strictEqual(P.p07.state.me.play.review[0].hits.length, 10);
+    }
     if (si < 2) assert.strictEqual(admin.state.admin.nextAction.id, 'nextSet');
   }
   assert.strictEqual(admin.state.admin.nextAction.id, 'result');
   await act('next'); // result
-  // 20問正解 → 20×100÷30 = 66.7 → 67、5問正解 → 16.7 → 17
-  assert.strictEqual(coins('p01') - p01mon, 67);
-  assert.strictEqual(coins('p07') - p07mon, 17);
+  // p01：SET1 5×2 ＋ SET2 10×3 ＋ SET3 25マス×2 ＝ 10＋30＋50 ＝ 90 ／ p07：3×2 ＋ 0 ＋ 10マス×2 ＝ 26
+  assert.strictEqual(coins('p01') - p01mon, 90);
+  assert.strictEqual(coins('p07') - p07mon, 26);
   const monKeys = admin.state.admin.live.ledger.filter((e) => e.gameId === 'g_monster' && !e.undone && e.target === 'p01');
-  assert.strictEqual(monKeys.length, 20, 'one ledger key per correct answer');
+  assert.strictEqual(monKeys.length, 16, 'one ledger key per correct answer (board = 1 key)');
+  assert.ok(monKeys.some((e) => /盤面 25マス正解/.test(e.reason)));
   await act('rescore', { gameId: 'g_monster' });
-  assert.strictEqual(coins('p01') - p01mon, 67, 'rescore stable');
+  assert.strictEqual(coins('p01') - p01mon, 90, 'rescore stable');
   await waitFor(() => P.p01.state.me.partner.stage === 2, 'evolution after 20 correct');
   assert.ok(admin.state.admin.live.evidenceUnlocked.includes('E-04'), 'MISSION 04 で捜査資料 04');
-  console.log('✓ 記憶ゲーム（3セット・盤面は1面ずつ配信・答え合わせ・30問で100点換算・1正解1キー）');
+  console.log('✓ 記憶ゲーム（3セット・3×3 画像つき → 名前だけ → 盤面うめ・セットごとの秒数・置き直し・満点100）');
 
-  // ---------- FINAL：CASE 1222（sheet / team / 段階公開）→ 犯人の特定（個人・文字入力・答えは Vol.6 まで伏せる） ----------
+  // ---------- FINAL：CASE 1222（host / team / 4ステージ・手がかりカード・容疑者がシロになっていく）→ 犯人の特定 ----------
   await act('goto', { index: sceneIdx('g_filex') });
   assert.strictEqual(admin.state.admin.live.evidenceUnlocked.length, 8, 'FINAL MISSION の始めに捜査資料8点がそろう');
-  await act('next');
-  await sleep(3100);
   const fx = G('g_filex');
+  assert.strictEqual(fx.mode, 'host');
+  assert.strictEqual(fx.scope, 'team');
   assert.strictEqual(fx.questions.length, 4);
-  for (const q of fx.questions) {
-    r = await P.p07.call('player:draft', { gameId: 'g_filex', qId: q.id, value: q.answer });
+  assert.strictEqual(fx.questions.reduce((a, q) => a + q.points, 0), 100, 'FINAL 満点 100');
+  assert.deepStrictEqual(fx.suspects, ['kuroko_n', 'prize_staff', 'nakakura']);
+  const fxBefore = { p01: coins('p01'), p05: coins('p05'), p07: coins('p07'), p11: coins('p11') };
+  const clearedAfter = [['kuroko_n'], ['kuroko_n'], ['kuroko_n', 'prize_staff', 'nakakura'], ['kuroko_n', 'prize_staff', 'nakakura']];
+  for (let i = 0; i < 4; i++) {
+    const q = fx.questions[i];
+    await act('next'); // STAGE i+1
+    await waitFor(() => admin.state.admin.live.phase === 'question' && P.p01.state.view.game.question && P.p01.state.view.game.question.id === q.id, 'final stage ' + (i + 1));
+    const vq = P.p01.state.view.game.question;
+    assert.ok(vq.clue && vq.clue.length > 20, '手がかりカード');
+    assert.ok(!('answer' in vq) && !vq.explanation, 'answer hidden before reveal');
+    assert.deepStrictEqual(P.p01.state.view.game.cleared, i ? clearedAfter[i - 1] : [], 'まだシロになっていない');
+    assert.strictEqual(Math.round((admin.state.admin.live.timer.endsAt - admin.state.admin.live.timer.startsAt) / 1000), 90, '各ステージ 90秒');
+    r = await P.p07.call('player:answer', { gameId: 'g_filex', qId: q.id, value: q.answer }); // tB：全問正解
     assert.ok(r.ok, r.error);
+    r = await P.p01.call('player:answer', { gameId: 'g_filex', qId: q.id, value: i % 2 === 0 ? q.answer : (q.answer + 1) % q.options.length }); // tA：STAGE 1・3 だけ正解
+    assert.ok(r.ok, r.error);
+    r = await P.p05.call('player:answer', { gameId: 'g_filex', qId: q.id, value: q.answer });
+    assert.ok(!r.ok, 'チームで1回だけ');
+    await act('next'); // close
+    await act('next'); // reveal
+    await waitFor(() => P.p01.state.view.game.question.answer === q.answer, 'final answer ' + (i + 1));
+    assert.ok(P.p01.state.view.game.question.explanation, '解説が出る');
+    assert.deepStrictEqual(P.p01.state.view.game.cleared, clearedAfter[i], 'シロになった容疑者');
   }
-  r = await P.p07.call('player:submitSheet', { gameId: 'g_filex' });
-  assert.ok(r.ok);
-  const p07before = coins('p07');
-  await act('next'); // close
-  for (let i = 0; i < 4; i++) await act('next'); // reveal Q1..Q4
-  assert.strictEqual(coins('p07') - p07before, 100);
+  assert.strictEqual(admin.state.admin.nextAction.id, 'result');
   await act('next'); // result
-  console.log('✓ CASE 1222 推理（全問提出・1問ずつ正解発表・100 COIN）');
+  assert.strictEqual(coins('p07') - fxBefore.p07, 100, 'tB 全問正解 100');
+  assert.strictEqual(coins('p01') - fxBefore.p01, 50, 'tA STAGE 1（20）＋ STAGE 3（30）');
+  assert.strictEqual(coins('p05') - fxBefore.p05, 50, '子供もチーム点');
+  assert.strictEqual(coins('p11') - fxBefore.p11, 0, 'tC 未回答 0');
+  console.log('✓ CASE 1222（4ステージ・手がかりカード・90秒・答えと解説・容疑者がシロに・20/20/30/30）');
 
   for (const pid of ['p08', 'p12']) {
     const s2 = client({ role: 'player' });
