@@ -88,6 +88,12 @@ body.play { min-height: 100vh; min-height: 100dvh; font-size: 16px; background-c
 .tap-mark { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; border: 4px solid var(--mc, var(--danger)); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.5); animation: pop .3s both; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 10px; line-height: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .tap-mark.mine { border-width: 5px; }
 .tap-mark.pending { border-style: dashed; border-color: #fff; opacity: .8; }
+/* その場で判定：当たりの ○（違いの場所に大きめの金の輪）、はずれの ×（2.5秒で消える） */
+.tap-mark.ok { width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 5px solid #ffd84d; box-shadow: 0 0 0 2px rgba(0,0,0,.7), 0 0 14px rgba(255,216,77,.9); background: rgba(255,216,77,.12); }
+.tap-mark.ok.mine { border-width: 6px; }
+.tap-x { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 900; line-height: 1; color: #ff4b5c; text-shadow: 0 0 4px #000, 0 0 2px #000, 0 0 10px rgba(255,75,92,.9); pointer-events: none; animation: tapX 2.5s ease-out both; }
+@keyframes tapX { 0% { transform: scale(.3); opacity: 0; } 10% { transform: scale(1.25); opacity: 1; } 20% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(.9); } }
+.tap-lock.on.miss { background: rgba(255,75,92,.16); border-color: #ff4b5c; color: #ff8a96; }
 .tap-spot { position: absolute; border: 4px solid var(--ok); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .tap-spot.hit { background: rgba(108,194,138,.28); }
 .tap-spot.miss { border-style: dashed; }
