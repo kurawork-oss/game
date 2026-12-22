@@ -373,6 +373,26 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.ok(/85\.98 lb/.test(u.evidence.find((e) => e.id === 'E-03').detail) && !/106\.26/.test(u.evidence.find((e) => e.id === 'E-03').detail), '資料 E-03 も');
     console.log('✓ FINAL の謎「棚の重さ」：保存済みデータの 20点 → Vol.1 の映像と同じ 16点 に（運営の書きかえはそのまま・捜査中は次の起動で）');
   }
+  // ---------- MISSION 02：保存済みデータにスタートまでの秒数（20.4秒）を入れる・場面を 20秒 のばす ----------
+  {
+    const TMPK = fs.mkdtempSync(path.join(os.tmpdir(), 'livant-kart-'));
+    const c = seedContent();
+    const ids = [...fs.readFileSync(path.join(__dirname, '..', 'lib', 'store.js'), 'utf8').matchAll(/id: '(20\d\d-\d\d-\d\d-[a-z0-9-]+)'/g)].map((m) => m[1]);
+    c.upgradesApplied = ids.filter((id) => id !== '2026-12-22-kart-start-lead');
+    delete c.games.find((x) => x.id === 'g_kart').startLead;
+    c.scenes.find((x) => x.gameId === 'g_kart').duration = 270;
+    fs.writeFileSync(path.join(TMPK, 'content.json'), JSON.stringify(c));
+    const r = require('child_process').spawnSync(process.execPath, ['-e', `
+      const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'store'))});
+      const st = new Store(); process.stdout.write(JSON.stringify(st.content));`],
+    { env: { ...process.env, DATA_DIR: TMPK, MEDIA_DIR: path.join(TMPK, 'media') }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const u = JSON.parse(r.stdout);
+    assert.ok(u.upgradesApplied.includes('2026-12-22-kart-start-lead'));
+    assert.strictEqual(u.games.find((x) => x.id === 'g_kart').startLead, 20.4);
+    assert.strictEqual(u.scenes.find((x) => x.gameId === 'g_kart').duration, 290);
+    console.log('✓ MISSION 02：保存済みデータにスタートまでの 20.4秒 を入れる・場面を 20秒 のばす');
+  }
 
   legacy.upgradesApplied = ['2026-12-20-hayato-kart-start'];
   fs.writeFileSync(path.join(TMP, 'content.json'), JSON.stringify(legacy));
@@ -631,7 +651,8 @@ const waitFor = async (fn, label, ms = 4000) => {
     assert.strictEqual(kartG.phoneBgVideo, 'bg_kart_phone.mp4', 'スマホの背景動画');
     assert.strictEqual(kartG.bgVideo, 'bg_kart.mp4');
     assert.strictEqual(kartG.steps[0].sec, 30, '説明は短く');
-    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_kart').duration, 270);
+    assert.strictEqual(C().scenes.find((x) => x.gameId === 'g_kart').duration, 290, 'MISSION 02 の場面：曲の「スタート！」まで待つ分 20秒 のばす');
+    assert.strictEqual(kartG.startLead, 20.4, 'MISSION 02：曲の「3・2・1・スタート！」で問題を出す');
     assert.deepStrictEqual(mon.rules, MON_RULES);
     assert.deepStrictEqual(fx.rules, FINAL_RULES);
     assert.strictEqual(fx.questionTime, 120);
@@ -920,6 +941,7 @@ const waitFor = async (fn, label, ms = 4000) => {
   }
 
   // ---------- 子供は個人戦に出ない ----------
+  await act('saveContent', { key: 'games', value: C().games.map((g) => (g.id === 'g_kart' ? { ...g, startLead: 3 } : g)) });
   await act('goto', { index: sceneIdx('g_kart') });
   await act('next');
   await sleep(3100);
@@ -1362,6 +1384,36 @@ const waitFor = async (fn, label, ms = 4000) => {
     for (const d of [RD, D0, D1, D2, D3, D4, D5]) fs.rmSync(d, { recursive: true, force: true });
     if (prevEnv === undefined) delete process.env.ROSTER_FILE; else process.env.ROSTER_FILE = prevEnv;
     console.log('✓ 本番の名簿ファイル（lib/data/roster.json）：初期データ・サンプルの名簿は入れ替え（ID・ログインは引き継ぎ）・読み込み済みの名簿は写真と代表者だけ補う・本番の進行中は入れ替えない');
+  }
+
+  // ---------- MISSION 02：スタートの曲の「3・2・1・スタート！」（20.4秒）まで問題を出さない・そこから 3分 ----------
+  {
+    const { Engine } = require('../lib/engine');
+    const content = seedContent();
+    const live = { games: {}, ledger: [], sceneIndex: content.scenes.findIndex((x) => x.gameId === 'g_kart'), phase: 'intro', bgm: { cmdId: 0 } };
+    const eng = new Engine({ content, live, save() {}, saveLive() {}, appendLedgerLog() {} });
+    eng.changed = () => {};
+    eng.startPlay();
+    const t = eng.L.timer;
+    assert.ok(Math.abs(t.startsAt - Date.now() - 20400) < 300, 'スタートは 20.4秒後');
+    assert.strictEqual(Math.round((t.endsAt - t.startsAt) / 1000), 180, 'そこから 3分');
+    assert.ok(t.lead > 20, '会場画面：長いカウントダウン（最後の3秒だけ数字）');
+    assert.strictEqual(eng.L.bgm.file, 'bgm_kart_start.mp3', 'スタートの曲はすぐ流す');
+    const pid = content.participants.find((p) => p.role !== 'child' && p.competing !== false).id;
+    const g = content.games.find((x) => x.id === 'g_kart');
+    let me = eng.playerPlay(pid, eng.participant(pid));
+    assert.ok(me.rush && me.rush.waiting && !me.rush.question, 'スタート前はスマホに問題を出さない');
+    const rs = eng.rushState(g, pid);
+    let r = eng.rushAnswer(pid, { gameId: 'g_kart', qId: rs.order[0], value: 0 });
+    assert.ok(r.error && /スタート前/.test(r.error), 'スタート前は答えられない');
+    // スタート（時計を進めたことにする）
+    t.startsAt -= 20400; t.endsAt -= 20400;
+    me = eng.playerPlay(pid, eng.participant(pid));
+    assert.ok(me.rush.question && !me.rush.waiting, 'スタートで問題が出る');
+    r = eng.rushAnswer(pid, { gameId: 'g_kart', qId: me.rush.question.id, value: g.questions.find((q) => q.id === me.rush.question.id).answer });
+    assert.ok(r.ok && r.correct, 'スタート後は答えられる');
+    eng.clearTimer();
+    console.log('✓ MISSION 02：スタートの曲の「3・2・1・スタート！」（20.4秒）まで問題を出さない・答えられない → スタートで問題が出て、そこから 3分');
   }
 
   // ---------- FINAL MISSION：答えの書き方（よくある書き方は正解・子どもの「はやと」や「SYS-0318」だけは不正解） ----------

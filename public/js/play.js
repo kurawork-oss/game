@@ -692,6 +692,12 @@
     const r = play.rush;
     if (g.phase === 'play' && (!r || !r.question)) {
       if (r && r.finished) return `<div class="card center">${head}<div class="wait-anim">🏁</div><div class="big">全問クリア！</div><p>正解 ${r.correct} 問</p></div>`;
+      // スタート前（会場の「3・2・1・スタート！」まで）は問題を出さない
+      const ts = Z.timerState(V.timer);
+      if ((r && r.waiting) || (ts && ts.countdown > 0)) {
+        return `<div class="card center">${head}<div class="wait-anim">🏁</div><div class="big">スタートまで あと <b class="gold rush-lead">${ts ? Math.max(1, Math.ceil(ts.countdown)) : ''}</b> 秒</div>
+          <p>会場の「3・2・1・スタート！」で問題が出ます。<br>スマホを持って待とう！</p></div>`;
+      }
       return `<div class="card center">${head}<div class="wait-anim">❓</div><div class="big">スタート！</div></div>`;
     }
     if (g.phase !== 'play') {
@@ -1202,6 +1208,8 @@
     const frac = ts.total ? ts.remaining / ts.total : 0;
     bar.querySelector('i').style.width = (ts.countdown > 0 ? 100 : frac * 100) + '%';
     bar.querySelector('span').textContent = ts.paused ? '一時停止中' : ts.countdown > 0 ? `まもなく開始… ${Math.ceil(ts.countdown)}` : `残り ${Z.fmtTime(ts.remaining)}`;
+    const lead = document.querySelector('.rush-lead');
+    if (lead && ts.countdown > 0) { const n = String(Math.ceil(ts.countdown)); if (lead.textContent !== n) lead.textContent = n; }
     bar.classList.toggle('danger', ts.remaining <= 10);
   }
   requestAnimationFrame(tick);

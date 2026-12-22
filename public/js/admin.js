@@ -1016,6 +1016,7 @@
         ${g.mode === 'rush' ? `${F('不正解時のロック（ミリ秒）', p + '.wrongLockMs', 'number', { step: 500 })}${F('ゴールまでの正解数（演出用）', p + '.goal', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}` : `${F('開始時に抽選する問題数（0＝全問）', p + '.draw', 'number')}${F('出題順をシャッフル', p + '.shuffle', 'check')}`}
         ${F('ルール説明中の動画', p + '.introVideo', 'media', { kind: 'video', ph: '（任意）' })}
         ${F('スタート時のBGM（1回だけ）', p + '.startBgm', 'media', { kind: 'audio', ph: '（任意）', help: 'スタートしたときに1回だけ流し、終わったら右の「ゲーム中のBGM」に切り替わります' })}
+        ${g.mode !== 'host' ? F('スタートまでの秒数', p + '.startLead', 'number', { step: 0.1, help: '「スタート」を押してから回答が始まるまで（空欄＝3秒）。MISSION 02 はスタート時のBGMの「3・2・1・スタート！」に合わせて 20.4秒。この間は問題を出さず、制限時間も減りません' }) : ''}
         ${(() => {
           // ゲーム中のBGM（くり返し）＝タイムラインでこのゲームを使う場面の BGM（同じ設定をここからも変えられる）
           const si = C.scenes.findIndex((x) => x.type === 'game' && x.gameId === g.id);

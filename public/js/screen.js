@@ -1380,14 +1380,19 @@
       lastTickSec = sec;
       if (unlocked && !preview) Z.playSfx('tick');
     }
-    // 3-2-1 カウントダウン
-    if (ts.countdown > 0) {
+    // 3-2-1 カウントダウン。スタートまで長いゲーム（MISSION 02：スタートの曲に「3・2・1・スタート！」が入っている）は、
+    // 最後の3秒だけ数字を出し、効果音は鳴らさない（曲の音と重ねない）
+    const longLead = Number(V.timer && V.timer.lead) > 3.5;
+    if (ts.countdown > 0 && longLead && ts.countdown > 3) {
+      cd.classList.add('hidden');
+      lastCount = 'lead';
+    } else if (ts.countdown > 0) {
       const n = Math.ceil(ts.countdown);
       if (n !== lastCount) {
         lastCount = n;
         cd.classList.remove('hidden');
         cd.innerHTML = `<span>${n}</span>`;
-        if (unlocked && !preview) Z.playSfx('tick');
+        if (unlocked && !preview && !longLead) Z.playSfx('tick');
       }
     } else if (lastCount !== null && lastCount !== 'go') {
       lastCount = 'go';
