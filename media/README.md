@@ -12,7 +12,7 @@
 | `vol2.mp4` ✅ | Vol.2 犯人を追え（1分）MISSION 01 → 02 |
 | `vol3.mp4` ✅ | Vol.3 目撃者の証言（2分）MISSION 02 → 03 |
 | `vol4.mp4` ✅ | Vol.4 残された一枚の写真（修正版・1分30秒）MISSION 04 の直前 |
-| `vol5.mp4` ✅ | Vol.5 消えた豪華景品と完全犯罪（2分）MISSION 04 → FINAL |
+| `vol5.mp4` ✅ | Vol.5 消えた豪華景品と完全犯罪・修正版（2分）MISSION 04 → FINAL |
 | `vol6.mp4` ✅ | Vol.6 真相解明・黒幕判明（1分12秒）FINAL MISSION のあと |
 | `bgm_toy.mp3` / `bgm_kart.mp3` / `bgm_gadget.mp3` / `bgm_monster.mp3` / `bgm_detective.mp3` ✅ | 各ゲーム（ゲーム中だけ。ルール説明の間は流れない） |
 | `bg_toy.mp4` / `bg_kart.mp4` / `bg_gesture.mp4` / `bg_monster.mp4` ✅ | MISSION 01〜04 のゲーム中、会場画面の背景（音なし・くり返し。H.264 の mp4） |
