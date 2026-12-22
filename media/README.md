@@ -17,7 +17,7 @@
 | `bgm_toy.mp3` / `bgm_kart.mp3` / `bgm_gadget.mp3` / `bgm_monster.mp3` / `bgm_detective.mp3` ✅ | 各ゲーム（ゲーム中だけ。ルール説明の間は流れない） |
 | `bg_toy.mp4` / `bg_kart.mp4` / `bg_gesture.mp4` / `bg_monster.mp4` ✅ | MISSION 01〜04 のゲーム中、会場画面の背景（音なし・くり返し。H.264 の mp4） |
 | `bg_kart_phone.mp4` ✅ | MISSION 02 の説明〜回答中、みんなのスマホの背景（音なし・くり返し・うすく表示） |
-| `bgm_kart_start.mp3` ✅ | MISSION 02 のスタート時に1回だけ（終わると `bgm_kart.mp3` に切り替わる） |
+| `bgm_kart_start.mp3` ✅ | MISSION 02 のスタート時に1回だけ（終わると `bgm_kart.mp3` に切り替わる）。曲の「3・2・1・スタート！」（20.4秒）でスマホに問題が出て、そこから 3分。曲を替えたら、運営画面のゲーム設定「スタートまでの秒数」も合わせる |
 | `hayato.png` ✅ | AIハヤトの顔（丸く切り抜いて表示） |
 | `bgm_ranking.mp3` ✅（仮） | 部隊ランキング → WANTED → 表彰（流しっぱなし）。いまは仮で、ログイン待機と同じ曲 |
 | `bgm_ending.mp3` ✅ | エンディングの曲（1回だけ流れる。黒い画面のエンドロールは、この曲の長さに合わせて流れる） |

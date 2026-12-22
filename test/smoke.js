@@ -206,12 +206,19 @@ const waitFor = async (fn, label, ms = 4000) => {
   console.log('✓ 間違い探し（事業部別の絵・他事業部は回答不可・タップ判定・自動提出・再採点で二重加算なし）');
 
   // ---------- MISSION 02：ハテナボックス（rush ・ 全チーム共通の問題・予備除外） ----------
+  // 本番はスタートの曲の「3・2・1・スタート！」まで 20.4秒 待つ（スタート前は問題を出さない）
+  assert.strictEqual(G('g_kart').startLead, 20.4, 'MISSION 02 は曲の「スタート！」に合わせて 20.4秒後に開始');
+  await act('saveContent', { key: 'games', value: admin.state.content.games.map((g) => (g.id === 'g_kart' ? { ...g, startLead: 3 } : g)) });
   await act('goto', { index: sceneIdx('g_kart') });
   assert.deepStrictEqual(P.p01.state.view.phoneBgVideo, { url: '/media/bg_kart_phone.mp4' }, 'MISSION 02 はスマホにも背景動画');
   await act('next');
   assert.ok(P.p01.state.view.bgVideo && P.p01.state.view.bgVideo.url === '/media/bg_kart.mp4', '会場の背景動画');
   assert.deepStrictEqual(P.p01.state.view.phoneBgVideo, { url: '/media/bg_kart_phone.mp4' }, '回答中もスマホに背景動画');
+  assert.ok(P.p01.state.me.play.rush && !P.p01.state.me.play.rush.question && P.p01.state.me.play.rush.waiting, 'スタート前は問題を出さない');
+  const kartEarly = await P.p01.call('player:rush', { gameId: 'g_kart', qId: 'x', value: 0 });
+  assert.ok(!kartEarly.ok && /スタート前/.test(kartEarly.error), 'スタート前は答えられない');
   await sleep(3100);
+  await waitFor(() => P.p01.state.me.play.rush.question, 'スタートで問題が届く');
   const kart = G('g_kart');
   assert.ok(kart.questions.every((q) => !q.division), 'MISSION 02 は事業部の区別なし');
   const liveKart = kart.questions.filter((q) => !q.spare);
@@ -702,6 +709,7 @@ const waitFor = async (fn, label, ms = 4000) => {
     const games = JSON.parse(JSON.stringify(C3().games));
     const kart = games.find((g) => g.id === 'g_kart');
     kart.timeLimit = 1;
+    kart.startLead = 1;
     kart.steps.forEach((x) => { x.sec = 1; });
     await save3('games', games);
     const scenes = JSON.parse(JSON.stringify(C3().scenes));
